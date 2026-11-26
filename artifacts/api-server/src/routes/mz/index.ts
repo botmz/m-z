@@ -4,6 +4,7 @@ import { ZodError } from "zod";
 import { authRouter } from "./auth";
 import { channelRouter } from "./channels";
 import { operationsRouter } from "./operations";
+import { scheduledMessagesRouter } from "./scheduled-messages";
 import { requireAuth, sameOrigin } from "../../lib/auth";
 import { safeError } from "../../lib/store";
 
@@ -15,6 +16,7 @@ router.use(rateLimit({ windowMs: 60000, limit: 300, standardHeaders: "draft-8", 
   message: { error: "طلبات كثيرة؛ انتظر دقيقة" } }));
 router.use(channelRouter);
 router.use(operationsRouter);
+router.use(scheduledMessagesRouter);
 const errorHandler: ErrorRequestHandler = (error, req, res, _next) => {
   if (error instanceof ZodError || error?.name === "ZodError") {
     res.status(400).json({ error: "البيانات غير مكتملة أو غير صالحة؛ راجع الحقول المطلوبة" }); return;

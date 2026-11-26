@@ -38,6 +38,12 @@ import type {
   QrState,
   RoutingInput,
   RoutingRule,
+  ScheduledDeliveryRetryInput,
+  ScheduledMediaUpload,
+  ScheduledMediaUploadInput,
+  ScheduledMessage,
+  ScheduledMessageInput,
+  ScheduledMessageStatusInput,
   ServiceState,
   Settings,
   SourceRoutingInput,
@@ -1285,6 +1291,697 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
       > => {
       return useMutation(getRetryMessageMutationOptions(options));
     }
+
+export const getGetScheduledMessagesUrl = () => {
+
+
+
+
+  return `/api/mz/scheduled-messages`
+}
+
+export const getScheduledMessages = async ( options?: Parameters<typeof customFetch>[1]): Promise<ScheduledMessage[]> => {
+
+  return customFetch<ScheduledMessage[]>(getGetScheduledMessagesUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetScheduledMessagesQueryKey = () => {
+    return [
+    `/api/mz/scheduled-messages`
+    ] as const;
+    }
+
+
+export const getGetScheduledMessagesQueryOptions = <TData = Awaited<ReturnType<typeof getScheduledMessages>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getScheduledMessages>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetScheduledMessagesQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getScheduledMessages>>> = ({ signal }) => getScheduledMessages({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getScheduledMessages>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetScheduledMessagesQueryResult = NonNullable<Awaited<ReturnType<typeof getScheduledMessages>>>
+export type GetScheduledMessagesQueryError = ErrorType<unknown>
+
+
+
+export function useGetScheduledMessages<TData = Awaited<ReturnType<typeof getScheduledMessages>>, TError = ErrorType<unknown>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getScheduledMessages>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetScheduledMessagesQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCreateScheduledMessageUrl = () => {
+
+
+
+
+  return `/api/mz/scheduled-messages`
+}
+
+export const createScheduledMessage = async (scheduledMessageInput: ScheduledMessageInput, options?: Parameters<typeof customFetch>[1]): Promise<ScheduledMessage> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<ScheduledMessage>(getCreateScheduledMessageUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(scheduledMessageInput)
+  }
+);}
+
+
+
+
+
+export const getCreateScheduledMessageMutationKey = () => ['createScheduledMessage'] as const;
+
+export const getCreateScheduledMessageMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createScheduledMessage>>, TError,CreateScheduledMessageMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createScheduledMessage>>, TError,CreateScheduledMessageMutationVariables, TContext> => {
+
+const mutationKey = getCreateScheduledMessageMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createScheduledMessage>>, CreateScheduledMessageMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  createScheduledMessage(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateScheduledMessageMutationResult = NonNullable<Awaited<ReturnType<typeof createScheduledMessage>>>
+    export type CreateScheduledMessageMutationBody = BodyType<ScheduledMessageInput>
+    export type CreateScheduledMessageMutationError = ErrorType<unknown>
+    export type CreateScheduledMessageMutationVariables = {data: BodyType<ScheduledMessageInput>}
+
+    export const useCreateScheduledMessage = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createScheduledMessage>>, TError,CreateScheduledMessageMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof createScheduledMessage>>,
+        TError,
+        CreateScheduledMessageMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateScheduledMessageMutationOptions(options));
+    }
+
+export const getCreateScheduledMediaUploadUrl = () => {
+
+
+
+
+  return `/api/mz/scheduled-messages/upload-url`
+}
+
+export const createScheduledMediaUpload = async (scheduledMediaUploadInput: ScheduledMediaUploadInput, options?: Parameters<typeof customFetch>[1]): Promise<ScheduledMediaUpload> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<ScheduledMediaUpload>(getCreateScheduledMediaUploadUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(scheduledMediaUploadInput)
+  }
+);}
+
+
+
+
+
+export const getCreateScheduledMediaUploadMutationKey = () => ['createScheduledMediaUpload'] as const;
+
+export const getCreateScheduledMediaUploadMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createScheduledMediaUpload>>, TError,CreateScheduledMediaUploadMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createScheduledMediaUpload>>, TError,CreateScheduledMediaUploadMutationVariables, TContext> => {
+
+const mutationKey = getCreateScheduledMediaUploadMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createScheduledMediaUpload>>, CreateScheduledMediaUploadMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  createScheduledMediaUpload(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateScheduledMediaUploadMutationResult = NonNullable<Awaited<ReturnType<typeof createScheduledMediaUpload>>>
+    export type CreateScheduledMediaUploadMutationBody = BodyType<ScheduledMediaUploadInput>
+    export type CreateScheduledMediaUploadMutationError = ErrorType<unknown>
+    export type CreateScheduledMediaUploadMutationVariables = {data: BodyType<ScheduledMediaUploadInput>}
+
+    export const useCreateScheduledMediaUpload = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createScheduledMediaUpload>>, TError,CreateScheduledMediaUploadMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof createScheduledMediaUpload>>,
+        TError,
+        CreateScheduledMediaUploadMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateScheduledMediaUploadMutationOptions(options));
+    }
+
+export const getUpdateScheduledMessageUrl = (id: number,) => {
+
+
+
+
+  return `/api/mz/scheduled-messages/${id}`
+}
+
+export const updateScheduledMessage = async (id: number,
+    scheduledMessageInput: ScheduledMessageInput, options?: Parameters<typeof customFetch>[1]): Promise<ScheduledMessage> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<ScheduledMessage>(getUpdateScheduledMessageUrl(id),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(scheduledMessageInput)
+  }
+);}
+
+
+
+
+
+export const getUpdateScheduledMessageMutationKey = () => ['updateScheduledMessage'] as const;
+
+export const getUpdateScheduledMessageMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateScheduledMessage>>, TError,UpdateScheduledMessageMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateScheduledMessage>>, TError,UpdateScheduledMessageMutationVariables, TContext> => {
+
+const mutationKey = getUpdateScheduledMessageMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateScheduledMessage>>, UpdateScheduledMessageMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  updateScheduledMessage(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateScheduledMessageMutationResult = NonNullable<Awaited<ReturnType<typeof updateScheduledMessage>>>
+    export type UpdateScheduledMessageMutationBody = BodyType<ScheduledMessageInput>
+    export type UpdateScheduledMessageMutationError = ErrorType<unknown>
+    export type UpdateScheduledMessageMutationVariables = {id: number;data: BodyType<ScheduledMessageInput>}
+
+    export const useUpdateScheduledMessage = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateScheduledMessage>>, TError,UpdateScheduledMessageMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof updateScheduledMessage>>,
+        TError,
+        UpdateScheduledMessageMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUpdateScheduledMessageMutationOptions(options));
+    }
+
+export const getDeleteScheduledMessageUrl = (id: number,) => {
+
+
+
+
+  return `/api/mz/scheduled-messages/${id}`
+}
+
+export const deleteScheduledMessage = async (id: number, options?: Parameters<typeof customFetch>[1]): Promise<ActionResult> => {
+
+  return customFetch<ActionResult>(getDeleteScheduledMessageUrl(id),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDeleteScheduledMessageMutationKey = () => ['deleteScheduledMessage'] as const;
+
+export const getDeleteScheduledMessageMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteScheduledMessage>>, TError,DeleteScheduledMessageMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteScheduledMessage>>, TError,DeleteScheduledMessageMutationVariables, TContext> => {
+
+const mutationKey = getDeleteScheduledMessageMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteScheduledMessage>>, DeleteScheduledMessageMutationVariables> = (props) => {
+          const {id} = props ?? {};
+
+          return  deleteScheduledMessage(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteScheduledMessageMutationResult = NonNullable<Awaited<ReturnType<typeof deleteScheduledMessage>>>
+
+    export type DeleteScheduledMessageMutationError = ErrorType<unknown>
+    export type DeleteScheduledMessageMutationVariables = {id: number}
+
+    export const useDeleteScheduledMessage = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteScheduledMessage>>, TError,DeleteScheduledMessageMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof deleteScheduledMessage>>,
+        TError,
+        DeleteScheduledMessageMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDeleteScheduledMessageMutationOptions(options));
+    }
+
+export const getUpdateScheduledMessageStatusUrl = (id: number,) => {
+
+
+
+
+  return `/api/mz/scheduled-messages/${id}/status`
+}
+
+export const updateScheduledMessageStatus = async (id: number,
+    scheduledMessageStatusInput: ScheduledMessageStatusInput, options?: Parameters<typeof customFetch>[1]): Promise<ActionResult> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<ActionResult>(getUpdateScheduledMessageStatusUrl(id),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(scheduledMessageStatusInput)
+  }
+);}
+
+
+
+
+
+export const getUpdateScheduledMessageStatusMutationKey = () => ['updateScheduledMessageStatus'] as const;
+
+export const getUpdateScheduledMessageStatusMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateScheduledMessageStatus>>, TError,UpdateScheduledMessageStatusMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateScheduledMessageStatus>>, TError,UpdateScheduledMessageStatusMutationVariables, TContext> => {
+
+const mutationKey = getUpdateScheduledMessageStatusMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateScheduledMessageStatus>>, UpdateScheduledMessageStatusMutationVariables> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  updateScheduledMessageStatus(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateScheduledMessageStatusMutationResult = NonNullable<Awaited<ReturnType<typeof updateScheduledMessageStatus>>>
+    export type UpdateScheduledMessageStatusMutationBody = BodyType<ScheduledMessageStatusInput>
+    export type UpdateScheduledMessageStatusMutationError = ErrorType<unknown>
+    export type UpdateScheduledMessageStatusMutationVariables = {id: number;data: BodyType<ScheduledMessageStatusInput>}
+
+    export const useUpdateScheduledMessageStatus = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateScheduledMessageStatus>>, TError,UpdateScheduledMessageStatusMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof updateScheduledMessageStatus>>,
+        TError,
+        UpdateScheduledMessageStatusMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUpdateScheduledMessageStatusMutationOptions(options));
+    }
+
+export const getSendScheduledMessageNowUrl = (id: number,) => {
+
+
+
+
+  return `/api/mz/scheduled-messages/${id}/send-now`
+}
+
+export const sendScheduledMessageNow = async (id: number, options?: Parameters<typeof customFetch>[1]): Promise<ActionResult> => {
+
+  return customFetch<ActionResult>(getSendScheduledMessageNowUrl(id),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getSendScheduledMessageNowMutationKey = () => ['sendScheduledMessageNow'] as const;
+
+export const getSendScheduledMessageNowMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendScheduledMessageNow>>, TError,SendScheduledMessageNowMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof sendScheduledMessageNow>>, TError,SendScheduledMessageNowMutationVariables, TContext> => {
+
+const mutationKey = getSendScheduledMessageNowMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof sendScheduledMessageNow>>, SendScheduledMessageNowMutationVariables> = (props) => {
+          const {id} = props ?? {};
+
+          return  sendScheduledMessageNow(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SendScheduledMessageNowMutationResult = NonNullable<Awaited<ReturnType<typeof sendScheduledMessageNow>>>
+
+    export type SendScheduledMessageNowMutationError = ErrorType<unknown>
+    export type SendScheduledMessageNowMutationVariables = {id: number}
+
+    export const useSendScheduledMessageNow = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendScheduledMessageNow>>, TError,SendScheduledMessageNowMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof sendScheduledMessageNow>>,
+        TError,
+        SendScheduledMessageNowMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSendScheduledMessageNowMutationOptions(options));
+    }
+
+export const getRetryScheduledDeliveryUrl = (deliveryId: number,) => {
+
+
+
+
+  return `/api/mz/scheduled-messages/deliveries/${deliveryId}/retry`
+}
+
+export const retryScheduledDelivery = async (deliveryId: number,
+    scheduledDeliveryRetryInput: ScheduledDeliveryRetryInput, options?: Parameters<typeof customFetch>[1]): Promise<ActionResult> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<ActionResult>(getRetryScheduledDeliveryUrl(deliveryId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(scheduledDeliveryRetryInput)
+  }
+);}
+
+
+
+
+
+export const getRetryScheduledDeliveryMutationKey = () => ['retryScheduledDelivery'] as const;
+
+export const getRetryScheduledDeliveryMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof retryScheduledDelivery>>, TError,RetryScheduledDeliveryMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof retryScheduledDelivery>>, TError,RetryScheduledDeliveryMutationVariables, TContext> => {
+
+const mutationKey = getRetryScheduledDeliveryMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof retryScheduledDelivery>>, RetryScheduledDeliveryMutationVariables> = (props) => {
+          const {deliveryId,data} = props ?? {};
+
+          return  retryScheduledDelivery(deliveryId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RetryScheduledDeliveryMutationResult = NonNullable<Awaited<ReturnType<typeof retryScheduledDelivery>>>
+    export type RetryScheduledDeliveryMutationBody = BodyType<ScheduledDeliveryRetryInput>
+    export type RetryScheduledDeliveryMutationError = ErrorType<unknown>
+    export type RetryScheduledDeliveryMutationVariables = {deliveryId: number;data: BodyType<ScheduledDeliveryRetryInput>}
+
+    export const useRetryScheduledDelivery = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof retryScheduledDelivery>>, TError,RetryScheduledDeliveryMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof retryScheduledDelivery>>,
+        TError,
+        RetryScheduledDeliveryMutationVariables,
+        TContext
+      > => {
+      return useMutation(getRetryScheduledDeliveryMutationOptions(options));
+    }
+
+export const getGetScheduledMessageMediaUrl = (id: number,) => {
+
+
+
+
+  return `/api/mz/scheduled-messages/${id}/media`
+}
+
+export const getScheduledMessageMedia = async (id: number, options?: Parameters<typeof customFetch>[1]): Promise<Blob> => {
+
+  return customFetch<Blob>(getGetScheduledMessageMediaUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetScheduledMessageMediaQueryKey = (id: number,) => {
+    return [
+    `/api/mz/scheduled-messages/${id}/media`
+    ] as const;
+    }
+
+
+export const getGetScheduledMessageMediaQueryOptions = <TData = Awaited<ReturnType<typeof getScheduledMessageMedia>>, TError = ErrorType<unknown>>(id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getScheduledMessageMedia>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetScheduledMessageMediaQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getScheduledMessageMedia>>> = ({ signal }) => getScheduledMessageMedia(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getScheduledMessageMedia>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetScheduledMessageMediaQueryResult = NonNullable<Awaited<ReturnType<typeof getScheduledMessageMedia>>>
+export type GetScheduledMessageMediaQueryError = ErrorType<unknown>
+
+
+
+export function useGetScheduledMessageMedia<TData = Awaited<ReturnType<typeof getScheduledMessageMedia>>, TError = ErrorType<unknown>>(
+ id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getScheduledMessageMedia>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetScheduledMessageMediaQueryOptions(id,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getGetLogsUrl = (params?: GetLogsParams,) => {
   const normalizedParams = new URLSearchParams();

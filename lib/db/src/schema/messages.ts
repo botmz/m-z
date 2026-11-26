@@ -10,6 +10,7 @@ export const messages = pgTable("messages", {
   sourceId: integer("source_id").references(() => sourceChannels.id, { onDelete: "set null" }),
   sourceKey: text("source_key").notNull(),
   telegramMessageId: integer("telegram_message_id").notNull(),
+  mediaGroupId: text("media_group_id"),
   text: text("text").notNull(),
   hasPhoto: boolean("has_photo").notNull().default(false),
   mediaKind: text("media_kind").notNull().default("none"),
@@ -18,7 +19,24 @@ export const messages = pgTable("messages", {
   mediaFilename: text("media_filename"),
   entities: jsonb("entities").notNull().default([]),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-}, (t) => [uniqueIndex("messages_dedup").on(t.sourceKey, t.telegramMessageId)]);
+}, (t) => [
+  uniqueIndex("messages_dedup").on(t.sourceKey, t.telegramMessageId),
+  uniqueIndex("messages_album_group_unique").on(t.sourceKey, t.mediaGroupId),
+]);
+export const messageAlbumItems = pgTable("message_album_items", {
+  id: serial("id").primaryKey(),
+  messageId: integer("message_id").notNull().references(() => messages.id, { onDelete: "cascade" }),
+  sourceKey: text("source_key").notNull(),
+  telegramMessageId: integer("telegram_message_id").notNull(),
+  mediaKind: text("media_kind").notNull(),
+  mediaData: bytea("media_data").notNull(),
+  mediaMimeType: text("media_mime_type").notNull(),
+  mediaFilename: text("media_filename").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex("message_album_items_source_message_unique").on(t.sourceKey, t.telegramMessageId),
+  index("message_album_items_message_order").on(t.messageId, t.telegramMessageId),
+]);
 export const messageTranslations = pgTable("message_translations", {
   messageId: integer("message_id").notNull().references(() => messages.id, { onDelete: "cascade" }),
   provider: text("provider").notNull(),
@@ -40,6 +58,7 @@ export const messageDeliveries = pgTable("message_deliveries", {
   destinationKey: text("destination_key").notNull(),
   status: text("status").notNull().default("pending"),
   attempts: integer("attempts").notNull().default(0),
+  sentPartCount: integer("sent_part_count").notNull().default(0),
   translationStatus: text("translation_status").notNull().default("not_requested"),
   renderedText: text("rendered_text"),
   sendPlan: jsonb("send_plan"),

@@ -422,6 +422,330 @@ export const RetryMessageResponse = zod.object({
 })
 
 
+export const getScheduledMessagesResponseStartDateRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
+export const getScheduledMessagesResponseEndsOnRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
+
+
+export const GetScheduledMessagesResponseItem = zod.object({
+  "id": zod.number().int(),
+  "title": zod.string(),
+  "contentKind": zod.enum(['text', 'photo', 'video', 'link']),
+  "text": zod.string(),
+  "linkUrl": zod.string().nullable(),
+  "hasMedia": zod.boolean(),
+  "mediaUrl": zod.string().nullable(),
+  "mediaMimeType": zod.string().nullable(),
+  "mediaFilename": zod.string().nullable(),
+  "targets": zod.array(zod.object({
+  "destinationId": zod.number().int().nullable(),
+  "destinationName": zod.string(),
+  "destinationKey": zod.string()
+})),
+  "scheduleType": zod.enum(['once', 'daily', 'weekly']),
+  "timezone": zod.string(),
+  "startDate": zod.string().regex(getScheduledMessagesResponseStartDateRegExp),
+  "localTime": zod.string(),
+  "repeatDays": zod.array(zod.number().int()),
+  "endsOn": zod.string().regex(getScheduledMessagesResponseEndsOnRegExp).nullable(),
+  "nextRunAt": zod.string().nullable(),
+  "lastRunAt": zod.string().nullable(),
+  "status": zod.enum(['scheduled', 'paused', 'completed']),
+  "deliveries": zod.array(zod.object({
+  "id": zod.number().int(),
+  "destinationId": zod.number().int().nullable(),
+  "destinationName": zod.string(),
+  "occurrenceAt": zod.string(),
+  "status": zod.enum(['pending', 'sending', 'retrying', 'sent', 'failed', 'unknown', 'cancelled']),
+  "attempts": zod.number().int(),
+  "telegramMessageId": zod.number().int().nullable(),
+  "error": zod.string().nullable(),
+  "createdAt": zod.string(),
+  "updatedAt": zod.string()
+})),
+  "createdAt": zod.string(),
+  "updatedAt": zod.string()
+})
+export const GetScheduledMessagesResponse = zod.array(GetScheduledMessagesResponseItem)
+
+
+export const createScheduledMessageBodyTitleMax = 120;
+
+export const createScheduledMessageBodyTextMax = 4096;
+
+export const createScheduledMessageBodyLinkUrlMax = 2048;
+
+export const createScheduledMessageBodyMediaObjectPathMax = 500;
+
+export const createScheduledMessageBodyMediaMimeTypeMax = 120;
+
+export const createScheduledMessageBodyMediaFilenameMax = 255;
+
+export const createScheduledMessageBodyMediaSizeMax = 45000000;
+
+export const createScheduledMessageBodyDestinationIdsItemMax = -1;
+
+export const createScheduledMessageBodyDestinationIdsMax = 50;
+
+export const createScheduledMessageBodyTimezoneMax = 100;
+
+export const createScheduledMessageBodyStartDateRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
+export const createScheduledMessageBodyLocalTimeRegExp = new RegExp('^(?:[01][0-9]|2[0-3]):[0-5][0-9]$');
+export const createScheduledMessageBodyRepeatDaysItemMin = 0;
+export const createScheduledMessageBodyRepeatDaysItemMax = 6;
+
+export const createScheduledMessageBodyEndsOnRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
+
+
+export const CreateScheduledMessageBody = zod.object({
+  "title": zod.string().max(createScheduledMessageBodyTitleMax),
+  "contentKind": zod.enum(['text', 'photo', 'video', 'link']),
+  "text": zod.string().max(createScheduledMessageBodyTextMax),
+  "linkUrl": zod.string().max(createScheduledMessageBodyLinkUrlMax).nullable(),
+  "mediaObjectPath": zod.string().max(createScheduledMessageBodyMediaObjectPathMax).nullable(),
+  "mediaMimeType": zod.string().max(createScheduledMessageBodyMediaMimeTypeMax).nullable(),
+  "mediaFilename": zod.string().max(createScheduledMessageBodyMediaFilenameMax).nullable(),
+  "mediaSize": zod.number().int().min(1).max(createScheduledMessageBodyMediaSizeMax).nullable(),
+  "destinationIds": zod.array(zod.number().int().max(createScheduledMessageBodyDestinationIdsItemMax)).min(1).max(createScheduledMessageBodyDestinationIdsMax),
+  "scheduleType": zod.enum(['once', 'daily', 'weekly']),
+  "timezone": zod.string().min(1).max(createScheduledMessageBodyTimezoneMax),
+  "startDate": zod.string().regex(createScheduledMessageBodyStartDateRegExp),
+  "localTime": zod.string().regex(createScheduledMessageBodyLocalTimeRegExp),
+  "repeatDays": zod.array(zod.number().int().min(createScheduledMessageBodyRepeatDaysItemMin).max(createScheduledMessageBodyRepeatDaysItemMax)),
+  "endsOn": zod.string().regex(createScheduledMessageBodyEndsOnRegExp).nullable()
+})
+
+export const createScheduledMessageResponseStartDateRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
+export const createScheduledMessageResponseEndsOnRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
+
+
+export const CreateScheduledMessageResponse = zod.object({
+  "id": zod.number().int(),
+  "title": zod.string(),
+  "contentKind": zod.enum(['text', 'photo', 'video', 'link']),
+  "text": zod.string(),
+  "linkUrl": zod.string().nullable(),
+  "hasMedia": zod.boolean(),
+  "mediaUrl": zod.string().nullable(),
+  "mediaMimeType": zod.string().nullable(),
+  "mediaFilename": zod.string().nullable(),
+  "targets": zod.array(zod.object({
+  "destinationId": zod.number().int().nullable(),
+  "destinationName": zod.string(),
+  "destinationKey": zod.string()
+})),
+  "scheduleType": zod.enum(['once', 'daily', 'weekly']),
+  "timezone": zod.string(),
+  "startDate": zod.string().regex(createScheduledMessageResponseStartDateRegExp),
+  "localTime": zod.string(),
+  "repeatDays": zod.array(zod.number().int()),
+  "endsOn": zod.string().regex(createScheduledMessageResponseEndsOnRegExp).nullable(),
+  "nextRunAt": zod.string().nullable(),
+  "lastRunAt": zod.string().nullable(),
+  "status": zod.enum(['scheduled', 'paused', 'completed']),
+  "deliveries": zod.array(zod.object({
+  "id": zod.number().int(),
+  "destinationId": zod.number().int().nullable(),
+  "destinationName": zod.string(),
+  "occurrenceAt": zod.string(),
+  "status": zod.enum(['pending', 'sending', 'retrying', 'sent', 'failed', 'unknown', 'cancelled']),
+  "attempts": zod.number().int(),
+  "telegramMessageId": zod.number().int().nullable(),
+  "error": zod.string().nullable(),
+  "createdAt": zod.string(),
+  "updatedAt": zod.string()
+})),
+  "createdAt": zod.string(),
+  "updatedAt": zod.string()
+})
+
+
+export const createScheduledMediaUploadBodyNameMax = 255;
+
+export const createScheduledMediaUploadBodySizeMax = 45000000;
+
+
+
+export const CreateScheduledMediaUploadBody = zod.object({
+  "name": zod.string().min(1).max(createScheduledMediaUploadBodyNameMax),
+  "size": zod.number().int().min(1).max(createScheduledMediaUploadBodySizeMax),
+  "contentType": zod.enum(['image/jpeg', 'image/png', 'image/webp', 'video/mp4'])
+})
+
+export const CreateScheduledMediaUploadResponse = zod.object({
+  "uploadUrl": zod.string().url(),
+  "objectPath": zod.string(),
+  "maxSize": zod.number().int()
+})
+
+
+
+
+
+export const UpdateScheduledMessageParams = zod.object({
+  "id": zod.coerce.number().int().min(1)
+})
+
+export const updateScheduledMessageBodyTitleMax = 120;
+
+export const updateScheduledMessageBodyTextMax = 4096;
+
+export const updateScheduledMessageBodyLinkUrlMax = 2048;
+
+export const updateScheduledMessageBodyMediaObjectPathMax = 500;
+
+export const updateScheduledMessageBodyMediaMimeTypeMax = 120;
+
+export const updateScheduledMessageBodyMediaFilenameMax = 255;
+
+export const updateScheduledMessageBodyMediaSizeMax = 45000000;
+
+export const updateScheduledMessageBodyDestinationIdsItemMax = -1;
+
+export const updateScheduledMessageBodyDestinationIdsMax = 50;
+
+export const updateScheduledMessageBodyTimezoneMax = 100;
+
+export const updateScheduledMessageBodyStartDateRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
+export const updateScheduledMessageBodyLocalTimeRegExp = new RegExp('^(?:[01][0-9]|2[0-3]):[0-5][0-9]$');
+export const updateScheduledMessageBodyRepeatDaysItemMin = 0;
+export const updateScheduledMessageBodyRepeatDaysItemMax = 6;
+
+export const updateScheduledMessageBodyEndsOnRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
+
+
+export const UpdateScheduledMessageBody = zod.object({
+  "title": zod.string().max(updateScheduledMessageBodyTitleMax),
+  "contentKind": zod.enum(['text', 'photo', 'video', 'link']),
+  "text": zod.string().max(updateScheduledMessageBodyTextMax),
+  "linkUrl": zod.string().max(updateScheduledMessageBodyLinkUrlMax).nullable(),
+  "mediaObjectPath": zod.string().max(updateScheduledMessageBodyMediaObjectPathMax).nullable(),
+  "mediaMimeType": zod.string().max(updateScheduledMessageBodyMediaMimeTypeMax).nullable(),
+  "mediaFilename": zod.string().max(updateScheduledMessageBodyMediaFilenameMax).nullable(),
+  "mediaSize": zod.number().int().min(1).max(updateScheduledMessageBodyMediaSizeMax).nullable(),
+  "destinationIds": zod.array(zod.number().int().max(updateScheduledMessageBodyDestinationIdsItemMax)).min(1).max(updateScheduledMessageBodyDestinationIdsMax),
+  "scheduleType": zod.enum(['once', 'daily', 'weekly']),
+  "timezone": zod.string().min(1).max(updateScheduledMessageBodyTimezoneMax),
+  "startDate": zod.string().regex(updateScheduledMessageBodyStartDateRegExp),
+  "localTime": zod.string().regex(updateScheduledMessageBodyLocalTimeRegExp),
+  "repeatDays": zod.array(zod.number().int().min(updateScheduledMessageBodyRepeatDaysItemMin).max(updateScheduledMessageBodyRepeatDaysItemMax)),
+  "endsOn": zod.string().regex(updateScheduledMessageBodyEndsOnRegExp).nullable()
+})
+
+export const updateScheduledMessageResponseStartDateRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
+export const updateScheduledMessageResponseEndsOnRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
+
+
+export const UpdateScheduledMessageResponse = zod.object({
+  "id": zod.number().int(),
+  "title": zod.string(),
+  "contentKind": zod.enum(['text', 'photo', 'video', 'link']),
+  "text": zod.string(),
+  "linkUrl": zod.string().nullable(),
+  "hasMedia": zod.boolean(),
+  "mediaUrl": zod.string().nullable(),
+  "mediaMimeType": zod.string().nullable(),
+  "mediaFilename": zod.string().nullable(),
+  "targets": zod.array(zod.object({
+  "destinationId": zod.number().int().nullable(),
+  "destinationName": zod.string(),
+  "destinationKey": zod.string()
+})),
+  "scheduleType": zod.enum(['once', 'daily', 'weekly']),
+  "timezone": zod.string(),
+  "startDate": zod.string().regex(updateScheduledMessageResponseStartDateRegExp),
+  "localTime": zod.string(),
+  "repeatDays": zod.array(zod.number().int()),
+  "endsOn": zod.string().regex(updateScheduledMessageResponseEndsOnRegExp).nullable(),
+  "nextRunAt": zod.string().nullable(),
+  "lastRunAt": zod.string().nullable(),
+  "status": zod.enum(['scheduled', 'paused', 'completed']),
+  "deliveries": zod.array(zod.object({
+  "id": zod.number().int(),
+  "destinationId": zod.number().int().nullable(),
+  "destinationName": zod.string(),
+  "occurrenceAt": zod.string(),
+  "status": zod.enum(['pending', 'sending', 'retrying', 'sent', 'failed', 'unknown', 'cancelled']),
+  "attempts": zod.number().int(),
+  "telegramMessageId": zod.number().int().nullable(),
+  "error": zod.string().nullable(),
+  "createdAt": zod.string(),
+  "updatedAt": zod.string()
+})),
+  "createdAt": zod.string(),
+  "updatedAt": zod.string()
+})
+
+
+
+
+
+export const DeleteScheduledMessageParams = zod.object({
+  "id": zod.coerce.number().int().min(1)
+})
+
+export const DeleteScheduledMessageResponse = zod.object({
+  "ok": zod.boolean(),
+  "message": zod.string()
+})
+
+
+
+
+
+export const UpdateScheduledMessageStatusParams = zod.object({
+  "id": zod.coerce.number().int().min(1)
+})
+
+export const UpdateScheduledMessageStatusBody = zod.object({
+  "status": zod.enum(['scheduled', 'paused'])
+})
+
+export const UpdateScheduledMessageStatusResponse = zod.object({
+  "ok": zod.boolean(),
+  "message": zod.string()
+})
+
+
+
+
+
+export const SendScheduledMessageNowParams = zod.object({
+  "id": zod.coerce.number().int().min(1)
+})
+
+export const SendScheduledMessageNowResponse = zod.object({
+  "ok": zod.boolean(),
+  "message": zod.string()
+})
+
+
+
+
+
+export const RetryScheduledDeliveryParams = zod.object({
+  "deliveryId": zod.coerce.number().int().min(1)
+})
+
+export const RetryScheduledDeliveryBody = zod.object({
+  "confirmPossibleDuplicate": zod.boolean()
+})
+
+export const RetryScheduledDeliveryResponse = zod.object({
+  "ok": zod.boolean(),
+  "message": zod.string()
+})
+
+
+
+
+
+export const GetScheduledMessageMediaParams = zod.object({
+  "id": zod.coerce.number().int().min(1)
+})
+
+export const GetScheduledMessageMediaResponse = zod.unknown()
+
+
 export const GetLogsQueryParams = zod.object({
   "search": zod.coerce.string().optional(),
   "level": zod.coerce.string().optional()

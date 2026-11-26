@@ -5,6 +5,7 @@ import { applyDatabaseMigrations } from "./lib/db-migrations";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { startWorker, stopWorker } from "./lib/worker";
+import { startScheduledWorker, stopScheduledWorker } from "./lib/scheduled-worker";
 
 const rawPort = process.env["PORT"];
 
@@ -38,7 +39,11 @@ const server = app.listen(port, (err) => {
 
   logger.info({ port }, "Server listening");
   startWorker();
+  startScheduledWorker();
 });
-process.on("SIGTERM", () => {
-  void stopWorker().finally(() => server.close(() => process.exit(0)));
-});
+const shutdown = () => {
+  void Promise.all([stopWorker(), stopScheduledWorker()])
+    .finally(() => server.close(() => process.exit(0)));
+};
+process.once("SIGTERM", shutdown);
+process.once("SIGINT", shutdown);

@@ -24,6 +24,9 @@ test("schema verification reports missing admin and application tables", () => {
     "market_prices",
     "message_translations",
     "message_album_items",
+    "scheduled_messages",
+    "scheduled_message_targets",
+    "scheduled_message_deliveries",
   ]);
 });
 

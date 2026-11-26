@@ -199,6 +199,231 @@ export interface MessageRecord {
   createdAt: string;
 }
 
+export type ScheduledMessageInputContentKind = typeof ScheduledMessageInputContentKind[keyof typeof ScheduledMessageInputContentKind];
+
+
+export const ScheduledMessageInputContentKind = {
+  text: 'text',
+  photo: 'photo',
+  video: 'video',
+  link: 'link',
+} as const;
+
+export type ScheduledMessageInputScheduleType = typeof ScheduledMessageInputScheduleType[keyof typeof ScheduledMessageInputScheduleType];
+
+
+export const ScheduledMessageInputScheduleType = {
+  once: 'once',
+  daily: 'daily',
+  weekly: 'weekly',
+} as const;
+
+export interface ScheduledMessageInput {
+  /** @maxLength 120 */
+  title: string;
+  contentKind: ScheduledMessageInputContentKind;
+  /** @maxLength 4096 */
+  text: string;
+  /**
+     * @maxLength 2048
+     * @nullable
+     */
+  linkUrl: string | null;
+  /**
+     * @maxLength 500
+     * @nullable
+     */
+  mediaObjectPath: string | null;
+  /**
+     * @maxLength 120
+     * @nullable
+     */
+  mediaMimeType: string | null;
+  /**
+     * @maxLength 255
+     * @nullable
+     */
+  mediaFilename: string | null;
+  /**
+     * @minimum 1
+     * @maximum 45000000
+     * @nullable
+     */
+  mediaSize: number | null;
+  /**
+     * @minItems 1
+     * @maxItems 50
+     * @items.maximum -1
+     */
+  destinationIds: number[];
+  scheduleType: ScheduledMessageInputScheduleType;
+  /**
+     * @minLength 1
+     * @maxLength 100
+     */
+  timezone: string;
+  /** @pattern ^\d{4}-\d{2}-\d{2}$ */
+  startDate: string;
+  /** @pattern ^(?:[01][0-9]|2[0-3]):[0-5][0-9]$ */
+  localTime: string;
+  /**
+     * @items.minimum 0
+     * @items.maximum 6
+     */
+  repeatDays: number[];
+  /**
+     * @nullable
+     * @pattern ^\d{4}-\d{2}-\d{2}$
+     */
+  endsOn: string | null;
+}
+
+export type ScheduledMessageStatusInputStatus = typeof ScheduledMessageStatusInputStatus[keyof typeof ScheduledMessageStatusInputStatus];
+
+
+export const ScheduledMessageStatusInputStatus = {
+  scheduled: 'scheduled',
+  paused: 'paused',
+} as const;
+
+export interface ScheduledMessageStatusInput {
+  status: ScheduledMessageStatusInputStatus;
+}
+
+export interface ScheduledDeliveryRetryInput {
+  confirmPossibleDuplicate: boolean;
+}
+
+export type ScheduledMediaUploadInputContentType = typeof ScheduledMediaUploadInputContentType[keyof typeof ScheduledMediaUploadInputContentType];
+
+
+export const ScheduledMediaUploadInputContentType = {
+  'image/jpeg': 'image/jpeg',
+  'image/png': 'image/png',
+  'image/webp': 'image/webp',
+  'video/mp4': 'video/mp4',
+} as const;
+
+export interface ScheduledMediaUploadInput {
+  /**
+     * @minLength 1
+     * @maxLength 255
+     */
+  name: string;
+  /**
+     * @minimum 1
+     * @maximum 45000000
+     */
+  size: number;
+  contentType: ScheduledMediaUploadInputContentType;
+}
+
+export interface ScheduledMediaUpload {
+  uploadUrl: string;
+  objectPath: string;
+  maxSize: number;
+}
+
+export type ScheduledDeliveryStatus = typeof ScheduledDeliveryStatus[keyof typeof ScheduledDeliveryStatus];
+
+
+export const ScheduledDeliveryStatus = {
+  pending: 'pending',
+  sending: 'sending',
+  retrying: 'retrying',
+  sent: 'sent',
+  failed: 'failed',
+  unknown: 'unknown',
+  cancelled: 'cancelled',
+} as const;
+
+export interface ScheduledDelivery {
+  id: number;
+  /** @nullable */
+  destinationId: number | null;
+  destinationName: string;
+  occurrenceAt: string;
+  status: ScheduledDeliveryStatus;
+  attempts: number;
+  /** @nullable */
+  telegramMessageId: number | null;
+  /** @nullable */
+  error: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type ScheduledMessageContentKind = typeof ScheduledMessageContentKind[keyof typeof ScheduledMessageContentKind];
+
+
+export const ScheduledMessageContentKind = {
+  text: 'text',
+  photo: 'photo',
+  video: 'video',
+  link: 'link',
+} as const;
+
+export type ScheduledMessageScheduleType = typeof ScheduledMessageScheduleType[keyof typeof ScheduledMessageScheduleType];
+
+
+export const ScheduledMessageScheduleType = {
+  once: 'once',
+  daily: 'daily',
+  weekly: 'weekly',
+} as const;
+
+export type ScheduledMessageStatus = typeof ScheduledMessageStatus[keyof typeof ScheduledMessageStatus];
+
+
+export const ScheduledMessageStatus = {
+  scheduled: 'scheduled',
+  paused: 'paused',
+  completed: 'completed',
+} as const;
+
+export interface ScheduledTarget {
+  /** @nullable */
+  destinationId: number | null;
+  destinationName: string;
+  destinationKey: string;
+}
+
+export interface ScheduledMessage {
+  id: number;
+  title: string;
+  contentKind: ScheduledMessageContentKind;
+  text: string;
+  /** @nullable */
+  linkUrl: string | null;
+  hasMedia: boolean;
+  /** @nullable */
+  mediaUrl: string | null;
+  /** @nullable */
+  mediaMimeType: string | null;
+  /** @nullable */
+  mediaFilename: string | null;
+  targets: ScheduledTarget[];
+  scheduleType: ScheduledMessageScheduleType;
+  timezone: string;
+  /** @pattern ^\d{4}-\d{2}-\d{2}$ */
+  startDate: string;
+  localTime: string;
+  repeatDays: number[];
+  /**
+     * @nullable
+     * @pattern ^\d{4}-\d{2}-\d{2}$
+     */
+  endsOn: string | null;
+  /** @nullable */
+  nextRunAt: string | null;
+  /** @nullable */
+  lastRunAt: string | null;
+  status: ScheduledMessageStatus;
+  deliveries: ScheduledDelivery[];
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface LogEntry {
   id: number;
   level: string;

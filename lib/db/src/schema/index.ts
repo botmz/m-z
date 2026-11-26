@@ -21,3 +21,4 @@ export * from "./admin";
 export * from "./channels";
 export * from "./messages";
 export * from "./settings";
+export * from "./scheduled-messages";

@@ -12,6 +12,9 @@ export const requiredDatabaseTables = [
   "market_prices",
   "message_translations",
   "message_album_items",
+  "scheduled_messages",
+  "scheduled_message_targets",
+  "scheduled_message_deliveries",
 ] as const;
 
 export function findMissingDatabaseTables(foundTables: readonly string[]): string[] {
