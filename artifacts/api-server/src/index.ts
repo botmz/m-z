@@ -31,7 +31,7 @@ if (process.env.MZ_AUTO_MIGRATE === "true") {
   logger.info("PostgreSQL migrations applied; required tables verified");
 }
 await initializeAdmin();
-const server = app.listen(port, (err) => {
+const server = app.listen(port, "0.0.0.0", (err) => {
   if (err) {
     logger.error({ err }, "Error listening on port");
     process.exit(1);

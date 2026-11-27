@@ -60,3 +60,7 @@ attached_assets/
 *.pfx
 *.sqlite
 *.sqlite3
+
+# SQL exports and backups; keep source migrations versioned.
+*.sql
+!lib/db/drizzle/*.sql

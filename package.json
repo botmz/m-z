@@ -11,7 +11,9 @@
     "build": "pnpm run typecheck && pnpm -r --if-present run build",
     "typecheck:libs": "tsc --build",
     "typecheck": "pnpm run typecheck:libs && pnpm -r --filter \"./artifacts/**\" --filter \"./scripts\" --if-present run typecheck",
-    "start": "node server.js"
+    "start": "node server.js",
+    "build:railway": "pnpm run typecheck && pnpm --filter @workspace/mz-telegram run build && pnpm --filter @workspace/api-server run build",
+    "start:railway": "MZ_AUTO_MIGRATE=true SERVE_WEB_UI=true pnpm --filter @workspace/api-server run start"
   },
   "private": true,
   "dependencies": {

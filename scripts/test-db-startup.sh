@@ -30,7 +30,7 @@ sql() {
 
 start_api() {
   env -i PATH="$PATH" NODE_ENV=production PORT="$API_PORT" \
-    MZ_AUTO_MIGRATE=true \
+    MZ_AUTO_MIGRATE=true SERVE_WEB_UI=true \
     DATABASE_URL="postgresql://mz_test@127.0.0.1:$PG_PORT/postgres" \
     SESSION_SECRET=isolated-test-only-session-secret-at-least-32-characters \
     ADMIN_INITIAL_PASSWORD=isolated-test-only-owner-password \
@@ -38,6 +38,12 @@ start_api() {
   API_PID=$!
   for attempt in $(seq 1 45); do
     if curl --fail --silent "http://127.0.0.1:$API_PORT/api/healthz" >/dev/null; then
+      curl --fail --silent "http://127.0.0.1:$API_PORT/login" -o "$TEST_ROOT/login.html"
+      cmp -s "$TEST_ROOT/login.html" artifacts/mz-telegram/dist/public/index.html
+      asset_path="$(grep -oE '/assets/[^\" ]+\\.(js|css)' "$TEST_ROOT/login.html" | head -n 1)"
+      test -n "$asset_path"
+      curl --fail --silent "http://127.0.0.1:$API_PORT$asset_path" -o "$TEST_ROOT/frontend-asset"
+      test -s "$TEST_ROOT/frontend-asset"
       curl --fail --silent "http://127.0.0.1:$API_PORT/api/mz/auth" |
         node -e 'let s=""; process.stdin.on("data", c => s += c); process.stdin.on("end", () => { if (JSON.parse(s).configured !== true) process.exit(1); });'
       return
@@ -56,12 +62,12 @@ stop_api() {
 }
 
 start_api
-test "$(sql "SELECT count(*) FROM information_schema.tables WHERE table_schema='public'")" = "13"
+test "$(sql "SELECT count(*) FROM information_schema.tables WHERE table_schema='public'")" = "18"
 test "$(sql 'SELECT count(*) FROM drizzle.__drizzle_migrations')" = "$EXPECTED_MIGRATIONS"
 test "$(sql 'SELECT count(*) FROM admin_settings WHERE id=1 AND length(password_hash)>0')" = "1"
 sql "INSERT INTO app_settings(key,value) VALUES ('startup_test_marker','\"preserved\"'::jsonb)" >/dev/null
 original_hash="$(sql 'SELECT password_hash FROM admin_settings WHERE id=1')"
-echo "PASS: fresh database migrated; 13 tables exist; admin initialization succeeded."
+echo "PASS: fresh database migrated; 18 application tables exist; admin initialization succeeded."
 
 stop_api
 start_api
