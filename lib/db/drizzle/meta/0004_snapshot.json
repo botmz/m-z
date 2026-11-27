@@ -1,5 +1,5 @@
 {
-  "id": "1c1e638f-9065-47bd-99e7-6f69c1437f15",
+  "id": "0cce1b17-d841-403b-bc29-246173f486b7",
   "prevId": "e431d40f-4fac-4fc4-82db-70b0c214f066",
   "version": "7",
   "dialect": "postgresql",
@@ -175,10 +175,10 @@
       "uniqueConstraints": {
         "destination_channels_username_unique": {
           "name": "destination_channels_username_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "username"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -240,37 +240,37 @@
             }
           ],
           "isUnique": true,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "routing_rules_source_id_source_channels_id_fk": {
           "name": "routing_rules_source_id_source_channels_id_fk",
           "tableFrom": "routing_rules",
-          "tableTo": "source_channels",
           "columnsFrom": [
             "source_id"
           ],
+          "tableTo": "source_channels",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "routing_rules_destination_id_destination_channels_id_fk": {
           "name": "routing_rules_destination_id_destination_channels_id_fk",
           "tableFrom": "routing_rules",
-          "tableTo": "destination_channels",
           "columnsFrom": [
             "destination_id"
           ],
+          "tableTo": "destination_channels",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -354,10 +354,10 @@
       "uniqueConstraints": {
         "source_channels_username_unique": {
           "name": "source_channels_username_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "username"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -405,15 +405,15 @@
         "delivery_attempts_delivery_id_message_deliveries_id_fk": {
           "name": "delivery_attempts_delivery_id_message_deliveries_id_fk",
           "tableFrom": "delivery_attempts",
-          "tableTo": "message_deliveries",
           "columnsFrom": [
             "delivery_id"
           ],
+          "tableTo": "message_deliveries",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -500,9 +500,9 @@
             }
           ],
           "isUnique": true,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "message_album_items_message_order": {
           "name": "message_album_items_message_order",
@@ -521,24 +521,24 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "message_album_items_message_id_messages_id_fk": {
           "name": "message_album_items_message_id_messages_id_fk",
           "tableFrom": "message_album_items",
-          "tableTo": "messages",
           "columnsFrom": [
             "message_id"
           ],
+          "tableTo": "messages",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -668,9 +668,9 @@
             }
           ],
           "isUnique": true,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "deliveries_queue": {
           "name": "deliveries_queue",
@@ -689,37 +689,37 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "message_deliveries_message_id_messages_id_fk": {
           "name": "message_deliveries_message_id_messages_id_fk",
           "tableFrom": "message_deliveries",
-          "tableTo": "messages",
           "columnsFrom": [
             "message_id"
           ],
+          "tableTo": "messages",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         },
         "message_deliveries_destination_id_destination_channels_id_fk": {
           "name": "message_deliveries_destination_id_destination_channels_id_fk",
           "tableFrom": "message_deliveries",
-          "tableTo": "destination_channels",
           "columnsFrom": [
             "destination_id"
           ],
+          "tableTo": "destination_channels",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "set null"
         }
       },
       "compositePrimaryKeys": {},
@@ -793,15 +793,15 @@
         "message_translations_message_id_messages_id_fk": {
           "name": "message_translations_message_id_messages_id_fk",
           "tableFrom": "message_translations",
-          "tableTo": "messages",
           "columnsFrom": [
             "message_id"
           ],
+          "tableTo": "messages",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "cascade"
         }
       },
       "compositePrimaryKeys": {
@@ -926,9 +926,9 @@
             }
           ],
           "isUnique": true,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "messages_album_group_unique": {
           "name": "messages_album_group_unique",
@@ -947,24 +947,24 @@
             }
           ],
           "isUnique": true,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "messages_source_id_source_channels_id_fk": {
           "name": "messages_source_id_source_channels_id_fk",
           "tableFrom": "messages",
-          "tableTo": "source_channels",
           "columnsFrom": [
             "source_id"
           ],
+          "tableTo": "source_channels",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "set null"
         }
       },
       "compositePrimaryKeys": {},
@@ -1041,468 +1041,14 @@
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
-    },
-    "public.scheduled_message_deliveries": {
-      "name": "scheduled_message_deliveries",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "serial",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "schedule_id": {
-          "name": "schedule_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "destination_id": {
-          "name": "destination_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "destination_key": {
-          "name": "destination_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "destination_name": {
-          "name": "destination_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "occurrence_at": {
-          "name": "occurrence_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "manual": {
-          "name": "manual",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'pending'"
-        },
-        "attempts": {
-          "name": "attempts",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "next_attempt_at": {
-          "name": "next_attempt_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "telegram_message_id": {
-          "name": "telegram_message_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "error": {
-          "name": "error",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "scheduled_message_delivery_dedup": {
-          "name": "scheduled_message_delivery_dedup",
-          "columns": [
-            {
-              "expression": "schedule_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "occurrence_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "destination_key",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "scheduled_message_delivery_queue": {
-          "name": "scheduled_message_delivery_queue",
-          "columns": [
-            {
-              "expression": "status",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "next_attempt_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "scheduled_message_deliveries_schedule_id_scheduled_messages_id_fk": {
-          "name": "scheduled_message_deliveries_schedule_id_scheduled_messages_id_fk",
-          "tableFrom": "scheduled_message_deliveries",
-          "tableTo": "scheduled_messages",
-          "columnsFrom": [
-            "schedule_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "scheduled_message_deliveries_destination_id_destination_channels_id_fk": {
-          "name": "scheduled_message_deliveries_destination_id_destination_channels_id_fk",
-          "tableFrom": "scheduled_message_deliveries",
-          "tableTo": "destination_channels",
-          "columnsFrom": [
-            "destination_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.scheduled_message_targets": {
-      "name": "scheduled_message_targets",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "serial",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "schedule_id": {
-          "name": "schedule_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "destination_id": {
-          "name": "destination_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "destination_key": {
-          "name": "destination_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "destination_name": {
-          "name": "destination_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "scheduled_message_targets_unique": {
-          "name": "scheduled_message_targets_unique",
-          "columns": [
-            {
-              "expression": "schedule_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "destination_key",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "scheduled_message_targets_schedule": {
-          "name": "scheduled_message_targets_schedule",
-          "columns": [
-            {
-              "expression": "schedule_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "scheduled_message_targets_schedule_id_scheduled_messages_id_fk": {
-          "name": "scheduled_message_targets_schedule_id_scheduled_messages_id_fk",
-          "tableFrom": "scheduled_message_targets",
-          "tableTo": "scheduled_messages",
-          "columnsFrom": [
-            "schedule_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "scheduled_message_targets_destination_id_destination_channels_id_fk": {
-          "name": "scheduled_message_targets_destination_id_destination_channels_id_fk",
-          "tableFrom": "scheduled_message_targets",
-          "tableTo": "destination_channels",
-          "columnsFrom": [
-            "destination_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.scheduled_messages": {
-      "name": "scheduled_messages",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "serial",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "title": {
-          "name": "title",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "content_kind": {
-          "name": "content_kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "text": {
-          "name": "text",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "link_url": {
-          "name": "link_url",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "media_object_path": {
-          "name": "media_object_path",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "media_mime_type": {
-          "name": "media_mime_type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "media_filename": {
-          "name": "media_filename",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "media_size": {
-          "name": "media_size",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "schedule_type": {
-          "name": "schedule_type",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "timezone": {
-          "name": "timezone",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "start_date": {
-          "name": "start_date",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "local_time": {
-          "name": "local_time",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "repeat_days": {
-          "name": "repeat_days",
-          "type": "integer[]",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'"
-        },
-        "ends_on": {
-          "name": "ends_on",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "next_run_at": {
-          "name": "next_run_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "last_run_at": {
-          "name": "last_run_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'scheduled'"
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "scheduled_messages_due": {
-          "name": "scheduled_messages_due",
-          "columns": [
-            {
-              "expression": "status",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "next_run_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
     }
   },
   "enums": {},
   "schemas": {},
+  "views": {},
   "sequences": {},
   "roles": {},
   "policies": {},
-  "views": {},
   "_meta": {
     "columns": {},
     "schemas": {},

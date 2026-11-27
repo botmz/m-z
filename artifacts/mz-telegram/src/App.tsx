@@ -18,6 +18,7 @@ import MarketPage from '@/pages/market';
 import SettingsPage from '@/pages/settings';
 import PreviewPage from '@/pages/preview';
 import ServicesPage from '@/pages/services';
+import ScheduledPage from '@/pages/scheduled';
 import { Redirect, Route, Switch, useLocation, Router as WouterRouter } from 'wouter';
 
 const isUnauthorized = (e: unknown) => (e as { status?: number } | null)?.status === 401;
@@ -70,6 +71,7 @@ const MarketRoute = guard(MarketPage);
 const SettingsRoute = guard(SettingsPage);
 const PreviewRoute = guard(PreviewPage);
 const ServicesRoute = guard(ServicesPage);
+const ScheduledRoute = guard(ScheduledPage);
 
 function Router() {
   const [location] = useLocation();
@@ -87,6 +89,7 @@ function Router() {
         <Route path="/settings" component={SettingsRoute} />
         <Route path="/preview" component={PreviewRoute} />
         <Route path="/services" component={ServicesRoute} />
+        <Route path="/scheduled" component={ScheduledRoute} />
         <Route component={NotFound} />
       </Switch>
     </ErrorBoundary>

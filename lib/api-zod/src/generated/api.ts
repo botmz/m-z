@@ -449,7 +449,7 @@ export const GetScheduledMessagesResponseItem = zod.object({
   "endsOn": zod.string().regex(getScheduledMessagesResponseEndsOnRegExp).nullable(),
   "nextRunAt": zod.string().nullable(),
   "lastRunAt": zod.string().nullable(),
-  "status": zod.enum(['scheduled', 'paused', 'completed']),
+  "status": zod.enum(['scheduled', 'paused', 'completed', 'failed', 'sending', 'cancelled']),
   "deliveries": zod.array(zod.object({
   "id": zod.number().int(),
   "destinationId": zod.number().int().nullable(),
@@ -459,8 +459,26 @@ export const GetScheduledMessagesResponseItem = zod.object({
   "attempts": zod.number().int(),
   "telegramMessageId": zod.number().int().nullable(),
   "error": zod.string().nullable(),
+  "attemptHistory": zod.array(zod.object({
+  "id": zod.number().int(),
+  "deliveryId": zod.number().int().nullable(),
+  "status": zod.string(),
+  "detail": zod.string(),
+  "telegramMessageIds": zod.array(zod.number().int()),
+  "ambiguous": zod.boolean(),
+  "createdAt": zod.string()
+})),
   "createdAt": zod.string(),
   "updatedAt": zod.string()
+})),
+  "attemptHistory": zod.array(zod.object({
+  "id": zod.number().int(),
+  "deliveryId": zod.number().int().nullable(),
+  "status": zod.string(),
+  "detail": zod.string(),
+  "telegramMessageIds": zod.array(zod.number().int()),
+  "ambiguous": zod.boolean(),
+  "createdAt": zod.string()
 })),
   "createdAt": zod.string(),
   "updatedAt": zod.string()
@@ -541,7 +559,7 @@ export const CreateScheduledMessageResponse = zod.object({
   "endsOn": zod.string().regex(createScheduledMessageResponseEndsOnRegExp).nullable(),
   "nextRunAt": zod.string().nullable(),
   "lastRunAt": zod.string().nullable(),
-  "status": zod.enum(['scheduled', 'paused', 'completed']),
+  "status": zod.enum(['scheduled', 'paused', 'completed', 'failed', 'sending', 'cancelled']),
   "deliveries": zod.array(zod.object({
   "id": zod.number().int(),
   "destinationId": zod.number().int().nullable(),
@@ -551,8 +569,26 @@ export const CreateScheduledMessageResponse = zod.object({
   "attempts": zod.number().int(),
   "telegramMessageId": zod.number().int().nullable(),
   "error": zod.string().nullable(),
+  "attemptHistory": zod.array(zod.object({
+  "id": zod.number().int(),
+  "deliveryId": zod.number().int().nullable(),
+  "status": zod.string(),
+  "detail": zod.string(),
+  "telegramMessageIds": zod.array(zod.number().int()),
+  "ambiguous": zod.boolean(),
+  "createdAt": zod.string()
+})),
   "createdAt": zod.string(),
   "updatedAt": zod.string()
+})),
+  "attemptHistory": zod.array(zod.object({
+  "id": zod.number().int(),
+  "deliveryId": zod.number().int().nullable(),
+  "status": zod.string(),
+  "detail": zod.string(),
+  "telegramMessageIds": zod.array(zod.number().int()),
+  "ambiguous": zod.boolean(),
+  "createdAt": zod.string()
 })),
   "createdAt": zod.string(),
   "updatedAt": zod.string()
@@ -658,7 +694,7 @@ export const UpdateScheduledMessageResponse = zod.object({
   "endsOn": zod.string().regex(updateScheduledMessageResponseEndsOnRegExp).nullable(),
   "nextRunAt": zod.string().nullable(),
   "lastRunAt": zod.string().nullable(),
-  "status": zod.enum(['scheduled', 'paused', 'completed']),
+  "status": zod.enum(['scheduled', 'paused', 'completed', 'failed', 'sending', 'cancelled']),
   "deliveries": zod.array(zod.object({
   "id": zod.number().int(),
   "destinationId": zod.number().int().nullable(),
@@ -668,8 +704,26 @@ export const UpdateScheduledMessageResponse = zod.object({
   "attempts": zod.number().int(),
   "telegramMessageId": zod.number().int().nullable(),
   "error": zod.string().nullable(),
+  "attemptHistory": zod.array(zod.object({
+  "id": zod.number().int(),
+  "deliveryId": zod.number().int().nullable(),
+  "status": zod.string(),
+  "detail": zod.string(),
+  "telegramMessageIds": zod.array(zod.number().int()),
+  "ambiguous": zod.boolean(),
+  "createdAt": zod.string()
+})),
   "createdAt": zod.string(),
   "updatedAt": zod.string()
+})),
+  "attemptHistory": zod.array(zod.object({
+  "id": zod.number().int(),
+  "deliveryId": zod.number().int().nullable(),
+  "status": zod.string(),
+  "detail": zod.string(),
+  "telegramMessageIds": zod.array(zod.number().int()),
+  "ambiguous": zod.boolean(),
+  "createdAt": zod.string()
 })),
   "createdAt": zod.string(),
   "updatedAt": zod.string()

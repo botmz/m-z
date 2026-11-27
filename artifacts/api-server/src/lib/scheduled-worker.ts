@@ -16,25 +16,29 @@ const POLL_INTERVAL_MS = 2_000;
 
 type ScheduledRow = {
   id: number;
+  schedule_id?: number;
   content_kind: "text" | "photo" | "video" | "link";
   text: string;
+  caption?: string;
   link_url: string | null;
-  media_object_path: string | null;
-  media_mime_type: string | null;
-  media_filename: string | null;
-  media_size: number | null;
+  object_path: string | null;
+  content_type: string | null;
+  filename: string | null;
+  size: number | null;
   schedule_type: "once" | "daily" | "weekly";
-  timezone: string;
+  time_zone: string;
   start_date: string | Date;
   local_time: string;
   repeat_days: number[];
   ends_on: string | Date | null;
-  next_run_at: Date;
+  scheduled_at: Date;
   destination_id: number | null;
   destination_key: string;
   destination_name: string;
   status: string;
   attempts: number;
+  max_attempts: number;
+  deleted_at?: Date | null;
 };
 
 export const scheduledWorkerState = {
@@ -65,7 +69,7 @@ export function scheduledTextForSend(
 
 type ScheduledPayloadInput = Pick<
   ScheduledRow,
-  "content_kind" | "text" | "link_url" | "media_object_path" | "media_mime_type" | "media_filename" | "media_size"
+  "content_kind" | "text" | "link_url" | "object_path" | "content_type" | "filename" | "size"
 >;
 
 export async function buildScheduledTelegramRequest(
@@ -74,14 +78,14 @@ export async function buildScheduledTelegramRequest(
   loadMedia = downloadScheduledMedia,
 ): Promise<{ method: "sendMessage" | "sendPhoto" | "sendVideo"; body: Record<string, unknown> | FormData }> {
   if (schedule.content_kind === "photo" || schedule.content_kind === "video") {
-    if (!schedule.media_object_path || !schedule.media_mime_type) {
+    if (!schedule.object_path || !schedule.content_type) {
       throw new Error("ملف الرسالة المجدولة غير موجود");
     }
-    const buffer = await loadMedia(schedule.media_object_path, schedule.media_mime_type, schedule.media_size);
+    const buffer = await loadMedia(schedule.object_path, schedule.content_type, schedule.size);
     const form = new FormData();
     form.append("chat_id", destinationUsername);
-    const file = new Blob([new Uint8Array(buffer)], { type: schedule.media_mime_type });
-    const filename = (schedule.media_filename ?? "media").replace(/[^\p{L}\p{N}._ ()-]/gu, "_");
+    const file = new Blob([new Uint8Array(buffer)], { type: schedule.content_type });
+    const filename = (schedule.filename ?? "media").replace(/[^\p{L}\p{N}._ ()-]/gu, "_");
     if (schedule.content_kind === "photo") {
       form.append("photo", file, filename);
       if (schedule.text) form.append("caption", schedule.text);
@@ -117,13 +121,29 @@ export async function sendScheduledMessageWithApi(
   return (dependencies.api ?? botApi)(request.method, request.body);
 }
 
+async function legacyTargets(client: PoolClient, scheduleId: number) {
+  const { rows } = await client.query(
+    `SELECT destination_id,destination_key,destination_name
+     FROM scheduled_message_targets WHERE schedule_id=$1 ORDER BY id`,
+    [scheduleId],
+  );
+  if (rows.length) return rows;
+  const legacy = await client.query(
+    `SELECT s.destination_id,c.username AS destination_key,c.name AS destination_name
+     FROM scheduled_messages s JOIN destination_channels c ON c.id=s.destination_id
+     WHERE s.id=$1 AND c.enabled=true`,
+    [scheduleId],
+  );
+  return legacy.rows;
+}
+
 async function enqueueDueSchedule(client: PoolClient, now: Date): Promise<boolean> {
   await client.query("BEGIN");
   try {
     const { rows } = await client.query<ScheduledRow>(
       `SELECT * FROM scheduled_messages
-       WHERE status='scheduled' AND next_run_at<=$1
-       ORDER BY next_run_at,id FOR UPDATE SKIP LOCKED LIMIT 1`,
+       WHERE status='scheduled' AND deleted_at IS NULL AND scheduled_at<=$1
+       ORDER BY scheduled_at,id FOR UPDATE SKIP LOCKED LIMIT 1`,
       [now],
     );
     const schedule = rows[0];
@@ -132,12 +152,18 @@ async function enqueueDueSchedule(client: PoolClient, now: Date): Promise<boolea
       return false;
     }
 
-    const occurrenceAt = schedule.next_run_at;
-    const { rows: targets } = await client.query(
-      `SELECT destination_id,destination_key,destination_name
-       FROM scheduled_message_targets WHERE schedule_id=$1 ORDER BY id`,
-      [schedule.id],
-    );
+    const occurrenceAt = schedule.scheduled_at;
+    const targets = await legacyTargets(client, schedule.id);
+    if (!targets.length) {
+      await client.query(
+        "UPDATE scheduled_messages SET status='failed',last_error='لا توجد وجهة محفوظة',updated_at=now() WHERE id=$1",
+        [schedule.id],
+      );
+      await audit("error", "scheduled-messages", `لم تُرسل الرسالة المجدولة رقم ${schedule.id}: لا توجد وجهة محفوظة`);
+      await client.query("COMMIT");
+      return true;
+    }
+
     for (const target of targets) {
       await client.query(
         `INSERT INTO scheduled_message_deliveries
@@ -150,21 +176,18 @@ async function enqueueDueSchedule(client: PoolClient, now: Date): Promise<boolea
 
     const next = schedule.schedule_type === "once" ? null : nextScheduleOccurrence({
       scheduleType: schedule.schedule_type,
-      timezone: schedule.timezone,
+      timezone: schedule.time_zone,
       startDate: localDate(schedule.start_date),
       localTime: schedule.local_time,
       repeatDays: schedule.repeat_days ?? [],
       endsOn: schedule.ends_on ? localDate(schedule.ends_on) : null,
-    }, now);
+    }, new Date(occurrenceAt));
     await client.query(
       `UPDATE scheduled_messages
-       SET status=$2,next_run_at=COALESCE($3,next_run_at),last_run_at=$4,updated_at=now()
+       SET status=$2,scheduled_at=$3,last_run_at=$4,updated_at=now()
        WHERE id=$1`,
-      [schedule.id, next ? "scheduled" : "completed", next, occurrenceAt],
+      [schedule.id, next ? "scheduled" : "sending", next, occurrenceAt],
     );
-    if (!targets.length) {
-      await audit("error", "scheduled-messages", `لم تُرسل الرسالة المجدولة رقم ${schedule.id}: لا توجد وجهة محفوظة`);
-    }
     await client.query("COMMIT");
     return true;
   } catch (error) {
@@ -180,7 +203,8 @@ async function claimNextDelivery(client: PoolClient): Promise<number | null> {
       `SELECT d.id FROM scheduled_message_deliveries d
        JOIN scheduled_messages s ON s.id=d.schedule_id
        WHERE d.status IN ('pending','retrying') AND d.next_attempt_at<=now()
-         AND (d.manual=true OR s.status='scheduled')
+         AND s.deleted_at IS NULL
+         AND (d.manual=true OR s.status IN ('scheduled','sending','failed'))
        ORDER BY d.next_attempt_at,d.id
        FOR UPDATE OF d,s SKIP LOCKED LIMIT 1`,
     );
@@ -202,27 +226,96 @@ async function claimNextDelivery(client: PoolClient): Promise<number | null> {
   }
 }
 
-async function markDeliveryFailed(client: PoolClient, id: number, error: string) {
+async function logAttempt(
+  client: PoolClient,
+  scheduleId: number,
+  deliveryId: number,
+  status: string,
+  detail: string,
+  messageIds: number[] = [],
+  ambiguous = false,
+) {
+  try {
+    await client.query(
+      `INSERT INTO scheduled_message_attempts
+        (scheduled_message_id,delivery_id,status,detail,telegram_message_ids,ambiguous)
+       VALUES($1,$2,$3,$4,$5,$6)`,
+      [scheduleId, deliveryId, status, detail.slice(0, 500), JSON.stringify(messageIds), ambiguous],
+    );
+  } catch (error) {
+    logger.warn({ message: safeError(error) }, "Could not persist scheduled delivery attempt history");
+  }
+}
+
+async function updateOneTimeParent(client: PoolClient, scheduleId: number) {
+  const { rows } = await client.query<{
+    schedule_type: string;
+    status: string;
+    scheduled_at: Date | null;
+    pending: number;
+    failed: number;
+  }>(
+    `SELECT s.schedule_type,s.status,s.scheduled_at,
+       (SELECT count(*)::int FROM scheduled_message_deliveries d
+        WHERE d.schedule_id=s.id AND d.occurrence_at=(
+          SELECT max(latest.occurrence_at) FROM scheduled_message_deliveries latest WHERE latest.schedule_id=s.id
+        ) AND d.status IN ('pending','sending','retrying','unknown')) AS pending,
+       (SELECT count(*)::int FROM scheduled_message_deliveries d
+        WHERE d.schedule_id=s.id AND d.occurrence_at=(
+          SELECT max(latest.occurrence_at) FROM scheduled_message_deliveries latest WHERE latest.schedule_id=s.id
+        ) AND d.status IN ('failed','cancelled')) AS failed
+     FROM scheduled_messages s WHERE s.id=$1`,
+    [scheduleId],
+  );
+  const summary = rows[0];
+  if (
+    !summary ||
+    summary.status === "draft" ||
+    summary.status === "cancelled" ||
+    summary.pending > 0 ||
+    (summary.schedule_type !== "once" && summary.scheduled_at !== null) ||
+    (summary.schedule_type === "once" && summary.status !== "sending")
+  ) return;
+  const status = summary.failed > 0 ? "failed" : "sent";
   await client.query(
-    "UPDATE scheduled_message_deliveries SET status='failed',error=$2,updated_at=now() WHERE id=$1",
+    `UPDATE scheduled_messages
+     SET status=$2,sent_at=CASE WHEN $2='sent' THEN now() ELSE sent_at END,updated_at=now()
+     WHERE id=$1 AND deleted_at IS NULL`,
+    [scheduleId, status],
+  );
+}
+
+async function markDeliveryFailed(client: PoolClient, id: number, error: string) {
+  const { rows } = await client.query<{ schedule_id: number }>(
+    `UPDATE scheduled_message_deliveries
+     SET status='failed',error=$2,updated_at=now() WHERE id=$1 RETURNING schedule_id`,
     [id, error],
   );
+  const scheduleId = rows[0]?.schedule_id;
+  if (scheduleId) await updateOneTimeParent(client, scheduleId);
 }
 
 async function sendClaimedDelivery(client: PoolClient, id: number) {
   const { rows } = await client.query<ScheduledRow>(
-    `SELECT d.id,d.destination_id,d.destination_key,d.destination_name,d.status,d.attempts,
-        s.content_kind,s.text,s.link_url,s.media_object_path,s.media_mime_type,s.media_filename,s.media_size,
-        s.schedule_type,s.timezone,s.start_date,s.local_time,s.repeat_days,s.ends_on,s.next_run_at
+    `SELECT d.id,d.schedule_id,d.destination_id,d.destination_key,d.destination_name,d.status,d.attempts,
+        s.max_attempts,s.content_kind,s.text,s.caption,s.link_url,s.schedule_type,s.time_zone,
+        s.start_date,s.local_time,s.repeat_days,s.ends_on,s.scheduled_at,
+        a.object_path,a.content_type,a.name AS filename,a.size
      FROM scheduled_message_deliveries d
      JOIN scheduled_messages s ON s.id=d.schedule_id
-     WHERE d.id=$1`,
+     LEFT JOIN LATERAL (
+       SELECT object_path,content_type,name,size FROM scheduled_message_attachments
+       WHERE scheduled_message_id=s.id ORDER BY sort_order,id LIMIT 1
+     ) a ON true
+     WHERE d.id=$1 AND s.deleted_at IS NULL`,
     [id],
   );
   const delivery = rows[0];
   if (!delivery) return;
+  const scheduleId = delivery.schedule_id!;
   if (delivery.destination_id === null) {
     await markDeliveryFailed(client, id, "حُذفت قناة الوجهة بعد إنشاء الجدولة");
+    await logAttempt(client, scheduleId, id, "failed", "حُذفت قناة الوجهة بعد إنشاء الجدولة");
     return;
   }
   const { rows: destinations } = await client.query<{ username: string; enabled: boolean }>(
@@ -232,10 +325,12 @@ async function sendClaimedDelivery(client: PoolClient, id: number) {
   const destination = destinations[0];
   if (!destination || !destination.enabled) {
     await markDeliveryFailed(client, id, "قناة الوجهة محذوفة أو معطلة");
+    await logAttempt(client, scheduleId, id, "failed", "قناة الوجهة محذوفة أو معطلة");
     return;
   }
   if (!sameTelegramUsername(destination.username, delivery.destination_key)) {
     await markDeliveryFailed(client, id, "تغير معرف قناة الوجهة بعد إنشاء الجدولة");
+    await logAttempt(client, scheduleId, id, "failed", "تغير معرف قناة الوجهة بعد إنشاء الجدولة");
     return;
   }
 
@@ -244,12 +339,15 @@ async function sendClaimedDelivery(client: PoolClient, id: number) {
     if (!process.env.BOT_TOKEN) throw new Error("BOT_TOKEN غير مُعدّ");
     attemptedTelegramSend = true;
     const result = await sendScheduledMessageWithApi(delivery, destination.username);
+    const messageId = Number(result.message_id);
     await client.query(
       `UPDATE scheduled_message_deliveries
        SET status='sent',telegram_message_id=$2,error=NULL,updated_at=now()
        WHERE id=$1`,
-      [id, Number(result.message_id)],
+      [id, messageId],
     );
+    await logAttempt(client, scheduleId, id, "sent", "تم التسليم إلى Telegram", [messageId]);
+    await updateOneTimeParent(client, scheduleId);
     await audit("info", "scheduled-messages", `أُرسلت رسالة مجدولة إلى ${delivery.destination_name}`)
       .catch((error) => logger.warn({ message: safeError(error) }, "Could not write scheduled delivery audit"));
   } catch (error) {
@@ -259,10 +357,12 @@ async function sendClaimedDelivery(client: PoolClient, id: number) {
         "UPDATE scheduled_message_deliveries SET status='unknown',error=$2,updated_at=now() WHERE id=$1",
         [id, message],
       );
+      await logAttempt(client, scheduleId, id, "unknown", message, [], true);
       await audit("warning", "scheduled-messages", `نتيجة إرسال غير مؤكدة إلى ${delivery.destination_name}؛ أوقفنا الإعادة التلقائية`);
       return;
     }
-    if (error instanceof TelegramApiError && error.code === 429 && delivery.attempts < MAX_ATTEMPTS) {
+    const maxAttempts = Math.min(MAX_ATTEMPTS, Number(delivery.max_attempts || MAX_ATTEMPTS));
+    if (error instanceof TelegramApiError && error.code === 429 && delivery.attempts < maxAttempts) {
       const delay = Math.max(1, error.retryAfter);
       await client.query(
         `UPDATE scheduled_message_deliveries
@@ -270,6 +370,7 @@ async function sendClaimedDelivery(client: PoolClient, id: number) {
              error=$3,updated_at=now() WHERE id=$1`,
         [id, delay, message],
       );
+      await logAttempt(client, scheduleId, id, "retrying", message);
       return;
     }
     if (attemptedTelegramSend && !(error instanceof TelegramApiError)) {
@@ -277,10 +378,11 @@ async function sendClaimedDelivery(client: PoolClient, id: number) {
         "UPDATE scheduled_message_deliveries SET status='unknown',error=$2,updated_at=now() WHERE id=$1",
         [id, message],
       );
+      await logAttempt(client, scheduleId, id, "unknown", message, [], true);
       await audit("warning", "scheduled-messages", `نتيجة إرسال غير مؤكدة إلى ${delivery.destination_name}؛ أوقفنا الإعادة التلقائية`);
       return;
     }
-    if (!attemptedTelegramSend && delivery.attempts < MAX_ATTEMPTS) {
+    if (!attemptedTelegramSend && delivery.attempts < maxAttempts) {
       const delay = Math.min(3600, 15 * 2 ** Math.max(0, delivery.attempts - 1));
       await client.query(
         `UPDATE scheduled_message_deliveries
@@ -288,9 +390,11 @@ async function sendClaimedDelivery(client: PoolClient, id: number) {
              error=$3,updated_at=now() WHERE id=$1`,
         [id, delay, message],
       );
+      await logAttempt(client, scheduleId, id, "retrying", message);
       return;
     }
     await markDeliveryFailed(client, id, message);
+    await logAttempt(client, scheduleId, id, "failed", message);
     await audit("error", "scheduled-messages", `فشل إرسال رسالة مجدولة إلى ${delivery.destination_name}: ${message}`);
   }
 }
@@ -315,11 +419,25 @@ async function tick() {
         logger.fatal("Lost scheduled-message worker leadership; process must restart");
         process.exit(1);
       });
-      await leader.query(
-        `UPDATE scheduled_message_deliveries SET status='unknown',
+      const { rows: interrupted } = await leader.query<{ id: number; schedule_id: number }>(
+        `UPDATE scheduled_message_deliveries d SET status='unknown',
           error='توقفت الخدمة أثناء الإرسال؛ تحقق من القناة قبل إعادة المحاولة',
-          updated_at=now() WHERE status='sending'`,
+          updated_at=now()
+         FROM scheduled_messages s
+         WHERE s.id=d.schedule_id AND s.deleted_at IS NULL AND d.status='sending'
+         RETURNING d.id,d.schedule_id`,
       );
+      for (const row of interrupted) {
+        await logAttempt(
+          leader,
+          row.schedule_id,
+          row.id,
+          "unknown",
+          "توقفت الخدمة أثناء الإرسال؛ تحقق من القناة قبل إعادة المحاولة",
+          [],
+          true,
+        );
+      }
     }
 
     await leader.query("SELECT 1");

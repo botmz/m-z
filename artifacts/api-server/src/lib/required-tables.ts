@@ -13,6 +13,8 @@ export const requiredDatabaseTables = [
   "message_translations",
   "message_album_items",
   "scheduled_messages",
+  "scheduled_message_attachments",
+  "scheduled_message_attempts",
   "scheduled_message_targets",
   "scheduled_message_deliveries",
 ] as const;

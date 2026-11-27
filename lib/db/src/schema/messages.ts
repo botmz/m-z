@@ -11,6 +11,7 @@ export const messages = pgTable("messages", {
   sourceKey: text("source_key").notNull(),
   telegramMessageId: integer("telegram_message_id").notNull(),
   mediaGroupId: text("media_group_id"),
+  contentPurged: boolean("content_purged").notNull().default(false),
   text: text("text").notNull(),
   hasPhoto: boolean("has_photo").notNull().default(false),
   mediaKind: text("media_kind").notNull().default("none"),

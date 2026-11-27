@@ -1,0 +1,1 @@
+ALTER TABLE "scheduled_messages" ALTER COLUMN "time_zone" SET DEFAULT 'UTC';

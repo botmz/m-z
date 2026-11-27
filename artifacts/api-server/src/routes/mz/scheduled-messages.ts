@@ -89,13 +89,17 @@ scheduledMessagesRouter.post("/scheduled-messages/deliveries/:deliveryId/retry",
 scheduledMessagesRouter.get("/scheduled-messages/:id/media", async (req, res) => {
   const { id } = GetScheduledMessageMediaParams.parse(req.params);
   const { rows } = await pool.query(
-    "SELECT media_object_path,media_mime_type FROM scheduled_messages WHERE id=$1",
+    `SELECT a.object_path,a.content_type
+     FROM scheduled_message_attachments a
+     JOIN scheduled_messages s ON s.id=a.scheduled_message_id
+     WHERE s.id=$1 AND s.deleted_at IS NULL
+     ORDER BY a.sort_order,a.id LIMIT 1`,
     [id],
   );
-  const schedule = rows[0];
-  if (!schedule?.media_object_path || !schedule.media_mime_type) {
+  const attachment = rows[0];
+  if (!attachment?.object_path || !attachment.content_type) {
     res.status(404).json({ error: "لا يوجد ملف لهذه الرسالة" });
     return;
   }
-  await streamScheduledMedia(schedule.media_object_path, schedule.media_mime_type, res);
+  await streamScheduledMedia(attachment.object_path, attachment.content_type, res);
 });

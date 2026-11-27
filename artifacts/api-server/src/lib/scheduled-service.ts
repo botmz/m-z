@@ -3,7 +3,7 @@ import type { ScheduledMessage, ScheduledMessageInput } from "@workspace/api-zod
 import { pool, audit } from "./store";
 import { testDestination } from "./telegram-bot";
 import { nextScheduleOccurrence, type SchedulePattern } from "./scheduled-time";
-import { deleteScheduledObject, verifyScheduledUpload } from "./scheduled-storage";
+import { verifyScheduledUpload } from "./scheduled-storage";
 
 type DestinationRow = {
   id: number;
@@ -14,22 +14,29 @@ type DestinationRow = {
 
 type ScheduleRow = Record<string, any> & {
   id: number;
-  media_object_path: string | null;
-  status: "scheduled" | "paused" | "completed";
+  status: string;
+  destination_id: number | null;
 };
 
 function httpError(message: string, status = 400) {
   return Object.assign(new Error(message), { status });
 }
 
-function dateString(value: string | Date | null): string | null {
-  if (value === null) return null;
+function dateString(value: string | Date | null | undefined): string | null {
+  if (value == null) return null;
   return value instanceof Date ? value.toISOString().slice(0, 10) : String(value).slice(0, 10);
 }
 
-function isoString(value: Date | string | null): string | null {
-  if (value === null) return null;
+function isoString(value: Date | string | null | undefined): string | null {
+  if (value == null) return null;
   return value instanceof Date ? value.toISOString() : new Date(value).toISOString();
+}
+
+function publicStatus(status: string): ScheduledMessage["status"] {
+  if (status === "draft" || status === "cancelled") return "paused";
+  if (status === "sent") return "completed";
+  if (status === "failed") return "failed";
+  return "scheduled";
 }
 
 function validateContent(input: ScheduledMessageInput) {
@@ -54,7 +61,6 @@ function validateContent(input: ScheduledMessageInput) {
     if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
       throw httpError("يجب أن يبدأ الرابط بـ https:// أو http://");
     }
-    if (!input.text.trim() && !input.linkUrl.trim()) throw httpError("أدخل نصاً أو رابطاً");
   } else if (input.contentKind === "photo") {
     if (!hasMedia || !input.mediaMimeType?.startsWith("image/") || input.linkUrl !== null) {
       throw httpError("أرفق صورة صالحة لهذا النوع من الرسائل");
@@ -101,7 +107,11 @@ function nextRunForInput(input: ScheduledMessageInput): Date {
 }
 
 async function verifiedDestinations(destinationIds: number[]): Promise<DestinationRow[]> {
-  if (destinationIds.some((id) => !Number.isSafeInteger(id) || id >= 0)) {
+  if (
+    destinationIds.length === 0 ||
+    destinationIds.some((id) => !Number.isSafeInteger(id) || id >= 0) ||
+    new Set(destinationIds).size !== destinationIds.length
+  ) {
     throw httpError("اختر قنوات وجهة صالحة");
   }
   const ids = destinationIds.map((id) => Math.abs(id));
@@ -116,7 +126,7 @@ async function verifiedDestinations(destinationIds: number[]): Promise<Destinati
   }
   const results = await Promise.all(rows.map((row) => testDestination(-row.id, row.username, false)));
   const failed = results.find((result) => !result.ok);
-  if (failed) throw httpError(`تعذر التحقق من صلاحية النشر: ${failed.message}`, 400);
+  if (failed) throw httpError(`تعذر التحقق من صلاحية النشر: ${failed.message}`);
   return rows;
 }
 
@@ -148,37 +158,62 @@ async function insertTargets(client: PoolClient, scheduleId: number, destination
   }
 }
 
+async function insertAttachment(
+  client: PoolClient,
+  scheduleId: number,
+  input: ScheduledMessageInput,
+) {
+  if (
+    !input.mediaObjectPath ||
+    !input.mediaMimeType ||
+    !input.mediaFilename ||
+    input.mediaSize === null
+  ) return;
+  await client.query(
+    `INSERT INTO scheduled_message_attachments
+      (scheduled_message_id,object_path,kind,name,content_type,size,sort_order)
+     VALUES($1,$2,$3,$4,$5,$6,0)`,
+    [
+      scheduleId,
+      input.mediaObjectPath,
+      input.contentKind,
+      input.mediaFilename,
+      input.mediaMimeType,
+      input.mediaSize,
+    ],
+  );
+}
+
 async function writeSchedule(
   client: PoolClient,
   input: ScheduledMessageInput,
   nextRunAt: Date,
-  status: "scheduled" | "paused",
+  status: "scheduled" | "draft",
+  firstDestinationId: number | null,
   id?: number,
 ) {
   const values = [
+    firstDestinationId,
     input.title,
     input.contentKind,
     input.text,
+    input.contentKind === "photo" || input.contentKind === "video" ? input.text : "",
     input.linkUrl,
-    input.mediaObjectPath,
-    input.mediaMimeType,
-    input.mediaFilename,
-    input.mediaSize,
-    input.scheduleType,
+    status,
+    nextRunAt,
     input.timezone,
+    input.scheduleType,
     dateString(input.startDate),
     input.localTime,
     input.repeatDays,
     dateString(input.endsOn),
-    nextRunAt,
-    status,
   ];
   if (id === undefined) {
     const { rows } = await client.query<{ id: number }>(
       `INSERT INTO scheduled_messages
-        (title,content_kind,text,link_url,media_object_path,media_mime_type,media_filename,media_size,
-         schedule_type,timezone,start_date,local_time,repeat_days,ends_on,next_run_at,status)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+        (owner_id,destination_id,title,content_kind,text,caption,link_url,status,scheduled_at,
+         time_zone,schedule_type,start_date,local_time,repeat_days,ends_on)
+       VALUES(1,$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
        RETURNING id`,
       values,
     );
@@ -186,10 +221,10 @@ async function writeSchedule(
   }
   await client.query(
     `UPDATE scheduled_messages SET
-      title=$1,content_kind=$2,text=$3,link_url=$4,media_object_path=$5,media_mime_type=$6,
-      media_filename=$7,media_size=$8,schedule_type=$9,timezone=$10,start_date=$11,local_time=$12,
-      repeat_days=$13,ends_on=$14,next_run_at=$15,status=$16,updated_at=now()
-     WHERE id=$17`,
+      destination_id=$1,title=$2,content_kind=$3,text=$4,caption=$5,link_url=$6,status=$7,
+      scheduled_at=$8,time_zone=$9,schedule_type=$10,start_date=$11,local_time=$12,
+      repeat_days=$13,ends_on=$14,deleted_at=NULL,version=version+1,updated_at=now()
+     WHERE id=$15`,
     [...values, id],
   );
   return id;
@@ -198,10 +233,17 @@ async function writeSchedule(
 async function mapSchedules(rows: ScheduleRow[]): Promise<ScheduledMessage[]> {
   if (!rows.length) return [];
   const ids = rows.map((row) => row.id);
-  const [targetResult, deliveryResult] = await Promise.all([
+  const [targetResult, deliveryResult, attachmentResult, attemptResult] = await Promise.all([
     pool.query(
       `SELECT schedule_id,destination_id,destination_name,destination_key
-       FROM scheduled_message_targets WHERE schedule_id=ANY($1::int[]) ORDER BY id`,
+       FROM scheduled_message_targets WHERE schedule_id=ANY($1::int[])
+       UNION ALL
+       SELECT s.id,s.destination_id,COALESCE(c.name,s.destination_id::text),
+              COALESCE(c.username,s.destination_id::text)
+       FROM scheduled_messages s LEFT JOIN destination_channels c ON c.id=s.destination_id
+       WHERE s.id=ANY($1::int[]) AND s.destination_id IS NOT NULL
+         AND NOT EXISTS (SELECT 1 FROM scheduled_message_targets t WHERE t.schedule_id=s.id)
+       ORDER BY schedule_id`,
       [ids],
     ),
     pool.query(
@@ -213,9 +255,43 @@ async function mapSchedules(rows: ScheduleRow[]): Promise<ScheduledMessage[]> {
        ) latest WHERE position<=20 ORDER BY schedule_id,occurrence_at DESC`,
       [ids],
     ),
+    pool.query(
+      `SELECT DISTINCT ON (scheduled_message_id)
+         scheduled_message_id,object_path,kind,name,content_type,size
+       FROM scheduled_message_attachments
+       WHERE scheduled_message_id=ANY($1::int[])
+       ORDER BY scheduled_message_id,sort_order,id`,
+      [ids],
+    ),
+    pool.query(
+      `SELECT scheduled_message_id,delivery_id,id,status,detail,telegram_message_ids,ambiguous,created_at
+       FROM scheduled_message_attempts
+       WHERE scheduled_message_id=ANY($1::int[])
+       ORDER BY id`,
+      [ids],
+    ),
   ]);
   const targets = new Map<number, Array<{ destinationId: number | null; destinationName: string; destinationKey: string }>>();
   const deliveries = new Map<number, ScheduledMessage["deliveries"]>();
+  const attachments = new Map<number, Record<string, unknown>>();
+  const deliveryAttempts = new Map<number, Array<{
+    id: number;
+    deliveryId: number | null;
+    status: string;
+    detail: string;
+    telegramMessageIds: number[];
+    ambiguous: boolean;
+    createdAt: string;
+  }>>();
+  const scheduleAttempts = new Map<number, Array<{
+    id: number;
+    deliveryId: number | null;
+    status: string;
+    detail: string;
+    telegramMessageIds: number[];
+    ambiguous: boolean;
+    createdAt: string;
+  }>>();
   for (const row of targetResult.rows) {
     const list = targets.get(row.schedule_id) ?? [];
     list.push({
@@ -224,6 +300,26 @@ async function mapSchedules(rows: ScheduleRow[]): Promise<ScheduledMessage[]> {
       destinationKey: row.destination_key,
     });
     targets.set(row.schedule_id, list);
+  }
+  for (const row of attachmentResult.rows) attachments.set(row.scheduled_message_id, row);
+  for (const row of attemptResult.rows) {
+    const attempt = {
+      id: Number(row.id),
+      deliveryId: row.delivery_id === null ? null : Number(row.delivery_id),
+      status: row.status,
+      detail: row.detail,
+      telegramMessageIds: row.telegram_message_ids ?? [],
+      ambiguous: Boolean(row.ambiguous),
+      createdAt: isoString(row.created_at)!,
+    };
+    const scheduleHistory = scheduleAttempts.get(Number(row.scheduled_message_id)) ?? [];
+    scheduleHistory.push(attempt);
+    scheduleAttempts.set(Number(row.scheduled_message_id), scheduleHistory);
+    if (attempt.deliveryId !== null) {
+      const deliveryHistory = deliveryAttempts.get(attempt.deliveryId) ?? [];
+      deliveryHistory.push(attempt);
+      deliveryAttempts.set(attempt.deliveryId, deliveryHistory);
+    }
   }
   for (const row of deliveryResult.rows) {
     const list = deliveries.get(row.schedule_id) ?? [];
@@ -236,35 +332,50 @@ async function mapSchedules(rows: ScheduleRow[]): Promise<ScheduledMessage[]> {
       attempts: Number(row.attempts),
       telegramMessageId: row.telegram_message_id === null ? null : Number(row.telegram_message_id),
       error: row.error,
+      attemptHistory: deliveryAttempts.get(Number(row.id)) ?? [],
       createdAt: isoString(row.created_at)!,
       updatedAt: isoString(row.updated_at)!,
     });
     deliveries.set(row.schedule_id, list);
   }
-  return rows.map((row) => ({
-    id: row.id,
-    title: row.title,
-    contentKind: row.content_kind,
-    text: row.text,
-    linkUrl: row.link_url,
-    hasMedia: Boolean(row.media_object_path),
-    mediaUrl: row.media_object_path ? `/api/mz/scheduled-messages/${row.id}/media` : null,
-    mediaMimeType: row.media_mime_type,
-    mediaFilename: row.media_filename,
-    targets: targets.get(row.id) ?? [],
-    scheduleType: row.schedule_type,
-    timezone: row.timezone,
-    startDate: dateString(row.start_date)!,
-    localTime: row.local_time,
-    repeatDays: row.repeat_days ?? [],
-    endsOn: dateString(row.ends_on),
-    nextRunAt: isoString(row.next_run_at),
-    lastRunAt: isoString(row.last_run_at),
-    status: row.status,
-    deliveries: deliveries.get(row.id) ?? [],
-    createdAt: isoString(row.created_at)!,
-    updatedAt: isoString(row.updated_at)!,
-  })) as ScheduledMessage[];
+
+  return rows.map((row) => {
+    const attachment = attachments.get(row.id) as {
+      object_path?: string;
+      kind?: string;
+      name?: string;
+      content_type?: string;
+    } | undefined;
+    const scheduleDate = dateString(row.start_date) ?? dateString(row.scheduled_at) ?? new Date().toISOString().slice(0, 10);
+    const scheduleTime = row.local_time ?? (
+      row.scheduled_at ? new Date(row.scheduled_at).toISOString().slice(11, 16) : "00:00"
+    );
+    return {
+      id: Number(row.id),
+      title: row.title ?? `رسالة مجدولة ${row.id}`,
+      contentKind: row.content_kind ?? attachment?.kind ?? "text",
+      text: row.text || row.caption || "",
+      linkUrl: row.link_url ?? null,
+      hasMedia: Boolean(attachment?.object_path),
+      mediaUrl: attachment?.object_path ? `/api/mz/scheduled-messages/${row.id}/media` : null,
+      mediaMimeType: attachment?.content_type ?? null,
+      mediaFilename: attachment?.name ?? null,
+      targets: targets.get(row.id) ?? [],
+      scheduleType: row.schedule_type ?? "once",
+      timezone: row.time_zone ?? "UTC",
+      startDate: scheduleDate,
+      localTime: scheduleTime,
+      repeatDays: row.repeat_days ?? [],
+      endsOn: dateString(row.ends_on),
+      nextRunAt: isoString(row.scheduled_at),
+      lastRunAt: isoString(row.last_run_at),
+      status: publicStatus(row.status),
+      deliveries: deliveries.get(row.id) ?? [],
+      attemptHistory: scheduleAttempts.get(Number(row.id)) ?? [],
+      createdAt: isoString(row.created_at)!,
+      updatedAt: isoString(row.updated_at)!,
+    };
+  }) as ScheduledMessage[];
 }
 
 async function transaction<T>(run: (client: PoolClient) => Promise<T>): Promise<T> {
@@ -283,12 +394,17 @@ async function transaction<T>(run: (client: PoolClient) => Promise<T>): Promise<
 }
 
 export async function listScheduledMessages(): Promise<ScheduledMessage[]> {
-  const { rows } = await pool.query<ScheduleRow>("SELECT * FROM scheduled_messages ORDER BY next_run_at,id LIMIT 200");
+  const { rows } = await pool.query<ScheduleRow>(
+    "SELECT * FROM scheduled_messages WHERE deleted_at IS NULL ORDER BY scheduled_at NULLS LAST,id LIMIT 200",
+  );
   return mapSchedules(rows);
 }
 
 async function getScheduledMessageById(id: number): Promise<ScheduledMessage> {
-  const { rows } = await pool.query<ScheduleRow>("SELECT * FROM scheduled_messages WHERE id=$1", [id]);
+  const { rows } = await pool.query<ScheduleRow>(
+    "SELECT * FROM scheduled_messages WHERE id=$1 AND deleted_at IS NULL",
+    [id],
+  );
   const item = (await mapSchedules(rows))[0];
   if (!item) throw httpError("الرسالة المجدولة غير موجودة", 404);
   return item;
@@ -301,8 +417,9 @@ export async function createScheduledMessage(input: ScheduledMessageInput): Prom
   const destinations = await verifiedDestinations(input.destinationIds);
   const id = await transaction(async (client) => {
     await ensureDestinationsStillAvailable(client, destinations);
-    const scheduleId = await writeSchedule(client, input, nextRunAt, "scheduled");
+    const scheduleId = await writeSchedule(client, input, nextRunAt, "scheduled", destinations[0]!.id);
     await insertTargets(client, scheduleId, destinations);
+    await insertAttachment(client, scheduleId, input);
     return scheduleId;
   });
   await audit("info", "scheduled-messages", `تمت إضافة رسالة مجدولة رقم ${id} إلى ${destinations.length} وجهة`);
@@ -320,7 +437,10 @@ export async function updateScheduledMessage(
   const previousPath = await transaction(async (client) => {
     await ensureDestinationsStillAvailable(client, destinations);
     const { rows } = await client.query<ScheduleRow>(
-      "SELECT id,media_object_path,status FROM scheduled_messages WHERE id=$1 FOR UPDATE",
+      `SELECT s.*,a.object_path AS attachment_path
+       FROM scheduled_messages s LEFT JOIN scheduled_message_attachments a
+         ON a.scheduled_message_id=s.id AND a.sort_order=0
+       WHERE s.id=$1 AND s.deleted_at IS NULL FOR UPDATE OF s`,
       [id],
     );
     const existing = rows[0];
@@ -336,18 +456,23 @@ export async function updateScheduledMessage(
        WHERE schedule_id=$1 AND status IN ('pending','retrying')`,
       [id],
     );
-    const status = existing.status === "paused" ? "paused" : "scheduled";
-    await writeSchedule(client, input, nextRunAt, status, id);
+    const status = existing.status === "draft" ? "draft" : "scheduled";
+    await writeSchedule(client, input, nextRunAt, status, destinations[0]!.id, id);
     await client.query("DELETE FROM scheduled_message_targets WHERE schedule_id=$1", [id]);
     await insertTargets(client, id, destinations);
-    return existing.media_object_path;
+    await client.query("DELETE FROM scheduled_message_attachments WHERE scheduled_message_id=$1", [id]);
+    await insertAttachment(client, id, input);
+    return existing.attachment_path as string | null;
   });
   if (previousPath && previousPath !== input.mediaObjectPath) {
     const { rows } = await pool.query(
-      "SELECT count(*)::int AS count FROM scheduled_messages WHERE media_object_path=$1",
+      "SELECT count(*)::int AS count FROM scheduled_message_attachments WHERE object_path=$1",
       [previousPath],
     );
-    if (rows[0]?.count === 0) await deleteScheduledObject(previousPath).catch(() => undefined);
+    if (rows[0]?.count === 0) {
+      const { deleteScheduledObject } = await import("./scheduled-storage");
+      await deleteScheduledObject(previousPath).catch(() => undefined);
+    }
   }
   await audit("info", "scheduled-messages", `تم تحديث الرسالة المجدولة رقم ${id}`);
   return getScheduledMessageById(id);
@@ -355,13 +480,16 @@ export async function updateScheduledMessage(
 
 export async function setScheduledMessageStatus(id: number, status: "scheduled" | "paused") {
   await transaction(async (client) => {
-    const { rows } = await client.query<ScheduleRow>("SELECT * FROM scheduled_messages WHERE id=$1 FOR UPDATE", [id]);
+    const { rows } = await client.query<ScheduleRow>(
+      "SELECT * FROM scheduled_messages WHERE id=$1 AND deleted_at IS NULL FOR UPDATE",
+      [id],
+    );
     const schedule = rows[0];
     if (!schedule) throw httpError("الرسالة المجدولة غير موجودة", 404);
     if (status === "scheduled") {
       const next = nextScheduleOccurrence({
         scheduleType: schedule.schedule_type,
-        timezone: schedule.timezone,
+        timezone: schedule.time_zone,
         startDate: dateString(schedule.start_date)!,
         localTime: schedule.local_time,
         repeatDays: schedule.repeat_days ?? [],
@@ -369,7 +497,7 @@ export async function setScheduledMessageStatus(id: number, status: "scheduled" 
       }, new Date());
       if (!next) throw httpError("انتهى موعد هذه الرسالة؛ عدّل التاريخ لإنشاء موعد جديد", 409);
       await client.query(
-        "UPDATE scheduled_messages SET status='scheduled',next_run_at=$2,updated_at=now() WHERE id=$1",
+        "UPDATE scheduled_messages SET status='scheduled',scheduled_at=$2,updated_at=now(),version=version+1 WHERE id=$1",
         [id, next],
       );
     } else {
@@ -379,7 +507,10 @@ export async function setScheduledMessageStatus(id: number, status: "scheduled" 
          WHERE schedule_id=$1 AND manual=false AND status IN ('pending','retrying')`,
         [id],
       );
-      await client.query("UPDATE scheduled_messages SET status='paused',updated_at=now() WHERE id=$1", [id]);
+      await client.query(
+        "UPDATE scheduled_messages SET status='draft',updated_at=now(),version=version+1 WHERE id=$1",
+        [id],
+      );
     }
   });
   await audit("info", "scheduled-messages", `تم ${status === "paused" ? "إيقاف" : "استئناف"} الرسالة المجدولة رقم ${id}`);
@@ -387,34 +518,91 @@ export async function setScheduledMessageStatus(id: number, status: "scheduled" 
 }
 
 export async function deleteScheduledMessage(id: number) {
-  const objectPath = await transaction(async (client) => {
-    const { rows } = await client.query<ScheduleRow>(
-      "DELETE FROM scheduled_messages WHERE id=$1 RETURNING id,media_object_path",
+  await transaction(async (client) => {
+    const { rows } = await client.query(
+      "SELECT id FROM scheduled_messages WHERE id=$1 AND deleted_at IS NULL FOR UPDATE",
       [id],
     );
     if (!rows[0]) throw httpError("الرسالة المجدولة غير موجودة", 404);
-    return rows[0].media_object_path;
-  });
-  if (objectPath) {
-    const { rows } = await pool.query(
-      "SELECT count(*)::int AS count FROM scheduled_messages WHERE media_object_path=$1",
-      [objectPath],
+    const { rows: activeSends } = await client.query(
+      "SELECT id FROM scheduled_message_deliveries WHERE schedule_id=$1 AND status='sending' LIMIT 1",
+      [id],
     );
-    if (rows[0]?.count === 0) await deleteScheduledObject(objectPath).catch(() => undefined);
-  }
+    if (activeSends.length) throw httpError("يجري إرسال هذه الرسالة الآن؛ احذفها بعد انتهاء الإرسال", 409);
+    await client.query(
+      `UPDATE scheduled_messages
+       SET status='cancelled',deleted_at=now(),updated_at=now(),version=version+1
+       WHERE id=$1`,
+      [id],
+    );
+    await client.query(
+      `UPDATE scheduled_message_deliveries SET status='cancelled',
+        error='حُذفت الجدولة قبل الإرسال',updated_at=now()
+       WHERE schedule_id=$1 AND status IN ('pending','retrying')`,
+      [id],
+    );
+  });
   await audit("warning", "scheduled-messages", `تم حذف الرسالة المجدولة رقم ${id}`);
-  return { ok: true, message: "تم حذف الرسالة المجدولة وسجل تسليماتها" };
+  return { ok: true, message: "تم حذف الرسالة من القائمة مع الاحتفاظ بسجلها" };
 }
 
 export async function queueScheduledMessageNow(id: number) {
   const queued = await transaction(async (client) => {
-    const { rows } = await client.query<ScheduleRow>("SELECT id FROM scheduled_messages WHERE id=$1 FOR UPDATE", [id]);
-    if (!rows[0]) throw httpError("الرسالة المجدولة غير موجودة", 404);
+    const { rows } = await client.query<ScheduleRow>(
+      `SELECT id,status,schedule_type,time_zone,start_date,local_time,repeat_days,ends_on,scheduled_at
+       FROM scheduled_messages WHERE id=$1 AND deleted_at IS NULL FOR UPDATE`,
+      [id],
+    );
+    const schedule = rows[0];
+    if (!schedule) throw httpError("الرسالة المجدولة غير موجودة", 404);
+    const { rows: activeSends } = await client.query(
+      "SELECT id FROM scheduled_message_deliveries WHERE schedule_id=$1 AND status='sending' LIMIT 1",
+      [id],
+    );
+    if (activeSends.length) throw httpError("يجري إرسال هذه الرسالة الآن؛ انتظر انتهاء الإرسال", 409);
     const targets = await client.query(
       "SELECT destination_id,destination_key,destination_name FROM scheduled_message_targets WHERE schedule_id=$1",
       [id],
     );
+    if (!targets.rows.length) {
+      const legacy = await client.query(
+        `SELECT s.destination_id,c.username AS destination_key,c.name AS destination_name
+         FROM scheduled_messages s JOIN destination_channels c ON c.id=s.destination_id
+         WHERE s.id=$1 AND c.enabled=true`,
+        [id],
+      );
+      targets.rows.push(...legacy.rows);
+    }
     if (!targets.rows.length) throw httpError("لا توجد قناة وجهة لهذه الرسالة", 409);
+    await client.query(
+      `UPDATE scheduled_message_deliveries SET status='cancelled',
+        error='استُبدل الموعد بإرسال فوري',updated_at=now()
+       WHERE schedule_id=$1 AND manual=false AND status IN ('pending','retrying')`,
+      [id],
+    );
+    if (schedule.schedule_type === "once") {
+      await client.query(
+        `UPDATE scheduled_messages
+         SET status='sending',scheduled_at=NULL,last_run_at=now(),updated_at=now()
+         WHERE id=$1`,
+        [id],
+      );
+    } else if (schedule.scheduled_at && new Date(schedule.scheduled_at).getTime() <= Date.now()) {
+      const next = nextScheduleOccurrence({
+        scheduleType: schedule.schedule_type,
+        timezone: schedule.time_zone,
+        startDate: dateString(schedule.start_date)!,
+        localTime: schedule.local_time,
+        repeatDays: schedule.repeat_days ?? [],
+        endsOn: dateString(schedule.ends_on),
+      }, new Date(schedule.scheduled_at));
+      await client.query(
+        `UPDATE scheduled_messages
+         SET status='scheduled',scheduled_at=$2,last_run_at=$3,updated_at=now()
+         WHERE id=$1`,
+        [id, next, schedule.scheduled_at],
+      );
+    }
     const occurrenceAt = new Date();
     let count = 0;
     for (const target of targets.rows) {
@@ -437,10 +625,12 @@ export async function queueScheduledMessageNow(id: number) {
 
 export async function retryScheduledDelivery(deliveryId: number, confirmPossibleDuplicate: boolean) {
   const { rows } = await pool.query(
-    `UPDATE scheduled_message_deliveries
-     SET status='retrying',next_attempt_at=now(),error=NULL,updated_at=now()
-     WHERE id=$1 AND (status='failed' OR (status='unknown' AND $2=true))
-     RETURNING schedule_id,destination_name,status`,
+    `UPDATE scheduled_message_deliveries d
+     SET status='retrying',manual=true,next_attempt_at=now(),error=NULL,updated_at=now()
+     FROM scheduled_messages s
+     WHERE d.id=$1 AND s.id=d.schedule_id AND s.deleted_at IS NULL
+       AND (d.status='failed' OR (d.status='unknown' AND $2=true))
+     RETURNING d.schedule_id,d.destination_name,d.status`,
     [deliveryId, confirmPossibleDuplicate],
   );
   if (!rows[0]) {

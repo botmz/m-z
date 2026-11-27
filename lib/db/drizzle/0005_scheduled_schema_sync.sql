@@ -1,0 +1,1 @@
+-- Snapshot baseline only. The additive database changes are in 0004_scheduled_messaging.sql.

@@ -4,6 +4,7 @@
  * Api
  * OpenAPI spec version: 1.0.0
  */
+import type { ScheduledAttempt } from './scheduledAttempt';
 import type { ScheduledDelivery } from './scheduledDelivery';
 import type { ScheduledMessageContentKind } from './scheduledMessageContentKind';
 import type { ScheduledMessageScheduleType } from './scheduledMessageScheduleType';
@@ -42,6 +43,7 @@ export interface ScheduledMessage {
   lastRunAt: string | null;
   status: ScheduledMessageStatus;
   deliveries: ScheduledDelivery[];
+  attemptHistory: ScheduledAttempt[];
   createdAt: string;
   updatedAt: string;
 }

@@ -36,6 +36,7 @@ export * from './routeSettingsInput';
 export * from './routingInput';
 export * from './routingRule';
 export * from './routingRuleInput';
+export * from './scheduledAttempt';
 export * from './scheduledDelivery';
 export * from './scheduledDeliveryRetryInput';
 export * from './scheduledDeliveryStatus';

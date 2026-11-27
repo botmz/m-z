@@ -337,6 +337,17 @@ export const ScheduledDeliveryStatus = {
   cancelled: 'cancelled',
 } as const;
 
+export interface ScheduledAttempt {
+  id: number;
+  /** @nullable */
+  deliveryId: number | null;
+  status: string;
+  detail: string;
+  telegramMessageIds: number[];
+  ambiguous: boolean;
+  createdAt: string;
+}
+
 export interface ScheduledDelivery {
   id: number;
   /** @nullable */
@@ -349,6 +360,7 @@ export interface ScheduledDelivery {
   telegramMessageId: number | null;
   /** @nullable */
   error: string | null;
+  attemptHistory: ScheduledAttempt[];
   createdAt: string;
   updatedAt: string;
 }
@@ -379,6 +391,9 @@ export const ScheduledMessageStatus = {
   scheduled: 'scheduled',
   paused: 'paused',
   completed: 'completed',
+  failed: 'failed',
+  sending: 'sending',
+  cancelled: 'cancelled',
 } as const;
 
 export interface ScheduledTarget {
@@ -420,6 +435,7 @@ export interface ScheduledMessage {
   lastRunAt: string | null;
   status: ScheduledMessageStatus;
   deliveries: ScheduledDelivery[];
+  attemptHistory: ScheduledAttempt[];
   createdAt: string;
   updatedAt: string;
 }

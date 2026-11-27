@@ -4,6 +4,7 @@
  * Api
  * OpenAPI spec version: 1.0.0
  */
+import type { ScheduledAttempt } from './scheduledAttempt';
 import type { ScheduledDeliveryStatus } from './scheduledDeliveryStatus';
 
 export interface ScheduledDelivery {
@@ -18,6 +19,7 @@ export interface ScheduledDelivery {
   telegramMessageId: number | null;
   /** @nullable */
   error: string | null;
+  attemptHistory: ScheduledAttempt[];
   createdAt: string;
   updatedAt: string;
 }

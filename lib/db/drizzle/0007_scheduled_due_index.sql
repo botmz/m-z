@@ -1,0 +1,1 @@
+CREATE INDEX IF NOT EXISTS "scheduled_messages_schedule_due_idx" ON "scheduled_messages" USING btree ("status","scheduled_at");

@@ -645,7 +645,7 @@ components:
         maxSize: { type: integer }
     ScheduledDelivery:
       type: object
-      required: [id, destinationId, destinationName, occurrenceAt, status, attempts, telegramMessageId, error, createdAt, updatedAt]
+      required: [id, destinationId, destinationName, occurrenceAt, status, attempts, telegramMessageId, error, attemptHistory, createdAt, updatedAt]
       properties:
         id: { type: integer }
         destinationId: { type: [integer, 'null'] }
@@ -655,11 +655,27 @@ components:
         attempts: { type: integer }
         telegramMessageId: { type: [integer, 'null'] }
         error: { type: [string, 'null'] }
+        attemptHistory:
+          type: array
+          items: { $ref: '#/components/schemas/ScheduledAttempt' }
         createdAt: { type: string }
         updatedAt: { type: string }
+    ScheduledAttempt:
+      type: object
+      required: [id, deliveryId, status, detail, telegramMessageIds, ambiguous, createdAt]
+      properties:
+        id: { type: integer }
+        deliveryId: { type: [integer, 'null'] }
+        status: { type: string }
+        detail: { type: string }
+        telegramMessageIds:
+          type: array
+          items: { type: integer }
+        ambiguous: { type: boolean }
+        createdAt: { type: string }
     ScheduledMessage:
       type: object
-      required: [id, title, contentKind, text, linkUrl, hasMedia, mediaUrl, mediaMimeType, mediaFilename, targets, scheduleType, timezone, startDate, localTime, repeatDays, endsOn, nextRunAt, lastRunAt, status, deliveries, createdAt, updatedAt]
+      required: [id, title, contentKind, text, linkUrl, hasMedia, mediaUrl, mediaMimeType, mediaFilename, targets, scheduleType, timezone, startDate, localTime, repeatDays, endsOn, nextRunAt, lastRunAt, status, deliveries, attemptHistory, createdAt, updatedAt]
       properties:
         id: { type: integer }
         title: { type: string }
@@ -683,10 +699,13 @@ components:
         endsOn: { type: [string, 'null'], pattern: '^\d{4}-\d{2}-\d{2}$' }
         nextRunAt: { type: [string, 'null'] }
         lastRunAt: { type: [string, 'null'] }
-        status: { type: string, enum: [scheduled, paused, completed] }
+        status: { type: string, enum: [scheduled, paused, completed, failed, sending, cancelled] }
         deliveries:
           type: array
           items: { $ref: '#/components/schemas/ScheduledDelivery' }
+        attemptHistory:
+          type: array
+          items: { $ref: '#/components/schemas/ScheduledAttempt' }
         createdAt: { type: string }
         updatedAt: { type: string }
     ScheduledTarget:

@@ -12,4 +12,7 @@ export const ScheduledMessageStatus = {
   scheduled: 'scheduled',
   paused: 'paused',
   completed: 'completed',
+  failed: 'failed',
+  sending: 'sending',
+  cancelled: 'cancelled',
 } as const;
