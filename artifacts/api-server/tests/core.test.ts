@@ -4,7 +4,7 @@ import { acceptsMessage, containsLink, sourceLink, splitText, originalHtml, esca
 import { removeSourceReferences, removeTextLinks } from "../src/lib/source-reference";
 import { direction } from "../src/lib/market";
 import { channelRow, normalizeUsername, sameTelegramUsername, pool, claimDelivery, type Channel } from "../src/lib/store";
-import { CreateChannelBody, SaveChannelRoutingBody } from "@workspace/api-zod";
+import { CreateChannelBody, GetChannelsResponse, SaveChannelRoutingBody } from "@workspace/api-zod";
 import { replaceAllRouting, replaceSourceRouting } from "../src/lib/routing";
 import { ingest, isVideoDocument } from "../src/lib/telegram-reader";
 import { resolveWorkerHealth, WORKER_HEARTBEAT_STALE_AFTER_MS } from "../src/lib/worker-health";
@@ -441,6 +441,22 @@ test("legacy saved source configs default link filtering off", () => {
     config: {}, status: "ready", last_error: null, last_message_at: null, created_at: new Date(),
   }, "source");
   assert.equal(legacy.skipMessagesWithLinks, false);
+});
+test("legacy channel configs include response-safe defaults without rewriting stored config", () => {
+  const createdAt = new Date();
+  const legacySource = channelRow({
+    id: 9, name: "Legacy source", username: "@legacy_source", enabled: true,
+    config: {}, status: "ready", last_error: null, last_message_at: null, created_at: createdAt,
+  }, "source");
+  const legacyDestination = channelRow({
+    id: 10, name: "Legacy destination", username: "@legacy_destination", enabled: true,
+    config: { suffix: "footer" }, status: "ready", last_error: null, last_message_at: null, created_at: createdAt,
+  }, "destination");
+  assert.doesNotThrow(() => GetChannelsResponse.parse([legacySource, legacyDestination]));
+  assert.equal(legacySource.attachSource, false);
+  assert.equal(legacySource.filter, "all");
+  assert.equal(legacyDestination.signatureEnabled, true);
+  assert.equal(legacyDestination.marketEnabled, false);
 });
 test("PostgreSQL allows explicitly selected many-to-many routing and prevents duplicate deliveries", async () => {
   const db = await pool.connect();

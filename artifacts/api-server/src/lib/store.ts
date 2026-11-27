@@ -40,8 +40,24 @@ export type Channel = ChannelInput & {
   id: number; status: string; lastError: string | null; lastMessageAt: string | null; createdAt: string;
 };
 export function channelRow(row: Record<string, any>, kind: "source" | "destination"): Channel {
-  return { ...row.config, skipMessagesWithLinks: row.config?.skipMessagesWithLinks ?? false,
-    signatureEnabled: row.config?.signatureEnabled ?? (kind === "destination" && Boolean(row.config?.suffix)),
+  const config = row.config && typeof row.config === "object" ? row.config as Record<string, unknown> : {};
+  return {
+    ...config,
+    skipMessagesWithLinks: typeof config.skipMessagesWithLinks === "boolean" ? config.skipMessagesWithLinks : false,
+    attachSource: typeof config.attachSource === "boolean" ? config.attachSource : false,
+    signatureEnabled: typeof config.signatureEnabled === "boolean"
+      ? config.signatureEnabled
+      : kind === "destination" && typeof config.suffix === "string" && Boolean(config.suffix),
+    prefix: typeof config.prefix === "string" ? config.prefix : "",
+    suffix: typeof config.suffix === "string" ? config.suffix : "",
+    filter: config.filter === "text" || config.filter === "recommendations" ? config.filter : "all",
+    mediaMode: config.mediaMode === "textOnly" ? "textOnly" : "include",
+    marketEnabled: typeof config.marketEnabled === "boolean" ? config.marketEnabled : false,
+    showGold: typeof config.showGold === "boolean" ? config.showGold : true,
+    showBitcoin: typeof config.showBitcoin === "boolean" ? config.showBitcoin : true,
+    marketOrder: config.marketOrder === "bitcoinFirst" ? "bitcoinFirst" : "goldFirst",
+    stalePolicy: config.stalePolicy === "lastKnown" ? "lastKnown" : "hide",
+    format: config.format === "html" ? "html" : "plain",
     id: kind === "destination" ? -row.id : row.id, kind, name: row.name, username: row.username, enabled: row.enabled, status: row.status,
     lastError: row.last_error, lastMessageAt: row.last_message_at?.toISOString() ?? null, createdAt: row.created_at.toISOString() } as Channel;
 }
