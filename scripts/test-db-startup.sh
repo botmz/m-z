@@ -25,12 +25,13 @@ trap cleanup EXIT
 
 sql() {
   "$PG_BIN/psql" -h 127.0.0.1 -p "$PG_PORT" -U mz_test -d postgres \
-    -v ON_ERROR_STOP=1 -Atc "$1"
+    -v ON_ERROR_STOP=1 -qAtc "$1"
 }
 
 start_api() {
   env -i PATH="$PATH" NODE_ENV=production PORT="$API_PORT" \
     MZ_AUTO_MIGRATE=true SERVE_WEB_UI=true \
+    MEDIA_DIR="$TEST_ROOT/media" \
     DATABASE_URL="postgresql://mz_test@127.0.0.1:$PG_PORT/postgres" \
     SESSION_SECRET=isolated-test-only-session-secret-at-least-32-characters \
     ADMIN_INITIAL_PASSWORD=isolated-test-only-owner-password \
@@ -69,10 +70,57 @@ sql "INSERT INTO app_settings(key,value) VALUES ('startup_test_marker','\"preser
 original_hash="$(sql 'SELECT password_hash FROM admin_settings WHERE id=1')"
 echo "PASS: fresh database migrated; 18 application tables exist; admin initialization succeeded."
 
+origin="http://127.0.0.1:$API_PORT"
+cookie_jar="$TEST_ROOT/cookies.txt"
+curl --fail --silent --show-error -c "$cookie_jar" \
+  -H "Origin: $origin" -H "Content-Type: application/json" \
+  -d '{"password":"isolated-test-only-owner-password"}' "$origin/api/mz/auth" >/dev/null
+upload_file="$TEST_ROOT/upload.png"
+printf 'authenticated-upload-test' >"$upload_file"
+upload_size="$(wc -c <"$upload_file" | tr -d ' ')"
+upload_response="$(curl --fail --silent --show-error -b "$cookie_jar" \
+  -H "Origin: $origin" -H "Content-Type: application/json" \
+  -d "{\"name\":\"upload-test.png\",\"size\":$upload_size,\"contentType\":\"image/png\"}" \
+  "$origin/api/mz/scheduled-messages/upload-url")"
+upload_url="$(printf '%s' "$upload_response" | node -e 'let s=""; process.stdin.on("data", c => s += c); process.stdin.on("end", () => console.log(JSON.parse(s).uploadUrl));')"
+object_path="$(printf '%s' "$upload_response" | node -e 'let s=""; process.stdin.on("data", c => s += c); process.stdin.on("end", () => console.log(JSON.parse(s).objectPath));')"
+curl --fail --silent --show-error -X PUT -b "$cookie_jar" \
+  -H "Origin: $origin" -H "Content-Type: image/png" \
+  --data-binary "@$upload_file" "$upload_url" >/dev/null
+test -s "$TEST_ROOT/media/scheduled/$(basename "$object_path")"
+upload_schedule_id="$(sql "INSERT INTO scheduled_messages(owner_id,title,content_kind,text,status,time_zone,schedule_type,start_date,local_time) VALUES (1,'Upload endpoint test','photo','Uploaded test','draft','UTC','once',CURRENT_DATE,'00:00') RETURNING id")"
+sql "INSERT INTO scheduled_message_attachments(scheduled_message_id,object_path,kind,name,content_type,size,sort_order) VALUES ($upload_schedule_id,'$object_path','photo','upload-test.png','image/png',$upload_size,0)" >/dev/null
+curl --fail --silent --show-error -b "$cookie_jar" \
+  "$origin/api/mz/scheduled-messages/$upload_schedule_id/media" -o "$TEST_ROOT/preview.png"
+cmp -s "$upload_file" "$TEST_ROOT/preview.png"
+echo "PASS: authenticated media upload, schedule attachment, and protected preview use MEDIA_DIR."
+
+destination_id="$(sql "INSERT INTO destination_channels(name,username,enabled) VALUES ('Restart test','@scheduled_restart_test',true) RETURNING id")"
+schedule_id="$(sql "INSERT INTO scheduled_messages(owner_id,destination_id,title,content_kind,text,status,scheduled_at,time_zone,schedule_type,start_date,local_time) VALUES (1,$destination_id,'Restart recovery test','photo','restart fixture','scheduled',now()-interval '1 minute','UTC','once',CURRENT_DATE,'00:00') RETURNING id")"
+sql "INSERT INTO scheduled_message_targets(schedule_id,destination_id,destination_key,destination_name) VALUES ($schedule_id,$destination_id,'@scheduled_restart_test','Restart test')" >/dev/null
+media_name="00000000-0000-4000-8000-000000000001.png"
+mkdir -p "$TEST_ROOT/media/scheduled"
+printf 'restart-persistent-media' >"$TEST_ROOT/media/scheduled/$media_name"
+media_size="$(wc -c <"$TEST_ROOT/media/scheduled/$media_name" | tr -d ' ')"
+sql "INSERT INTO scheduled_message_attachments(scheduled_message_id,object_path,kind,name,content_type,size,sort_order) VALUES ($schedule_id,'/media/scheduled/$media_name','photo','restart.png','image/png',$media_size,0)" >/dev/null
+
+for attempt in $(seq 1 30); do
+  delivery_status="$(sql "SELECT status FROM scheduled_message_deliveries WHERE schedule_id=$schedule_id ORDER BY id LIMIT 1")"
+  [[ "$delivery_status" == "retrying" ]] && break
+  sleep 1
+done
+test "$delivery_status" = "retrying"
+test "$(sql "SELECT count(*) FROM scheduled_message_deliveries WHERE schedule_id=$schedule_id")" = "1"
+
 stop_api
 start_api
 test "$(sql 'SELECT count(*) FROM drizzle.__drizzle_migrations')" = "$EXPECTED_MIGRATIONS"
 test "$(sql 'SELECT password_hash FROM admin_settings WHERE id=1')" = "$original_hash"
+sleep 2
+test "$(sql "SELECT count(*) FROM scheduled_message_deliveries WHERE schedule_id=$schedule_id")" = "1"
+test "$(sql "SELECT status FROM scheduled_message_deliveries WHERE schedule_id=$schedule_id")" = "retrying"
+test -s "$TEST_ROOT/media/scheduled/$media_name"
+echo "PASS: due schedule, pending delivery, and local media survive a server restart without duplicate queue rows."
 echo "PASS: repeat startup keeps the existing admin and migration history."
 
 # Simulate an existing database initialized by manual SQL without a Drizzle journal.
@@ -83,5 +131,7 @@ start_api
 test "$(sql 'SELECT count(*) FROM drizzle.__drizzle_migrations')" = "$EXPECTED_MIGRATIONS"
 test "$(sql "SELECT value #>> '{}' FROM app_settings WHERE key='startup_test_marker'")" = "preserved"
 test "$(sql 'SELECT password_hash FROM admin_settings WHERE id=1')" = "$original_hash"
+test "$(sql "SELECT count(*) FROM scheduled_message_deliveries WHERE schedule_id=$schedule_id")" = "1"
+test -s "$TEST_ROOT/media/scheduled/$media_name"
 echo "PASS: untracked existing schema is adopted without losing settings or replacing the admin."
 grep -E 'Applying PostgreSQL migrations|migrations applied|Server listening' "$TEST_ROOT/api.log"

@@ -20,7 +20,11 @@ import {
   UpdateScheduledMessageStatusParams,
   UpdateScheduledMessageStatusResponse,
 } from "@workspace/api-zod";
-import { createScheduledUploadUrl, streamScheduledMedia } from "../../lib/scheduled-storage";
+import {
+  createScheduledUploadUrl,
+  receiveScheduledMediaUpload,
+  streamScheduledMedia,
+} from "../../lib/scheduled-storage";
 import {
   createScheduledMessage,
   deleteScheduledMessage,
@@ -44,11 +48,18 @@ scheduledMessagesRouter.post("/scheduled-messages/upload-url", async (req, res) 
     res.status(400).json({ error: "الحد الأقصى لحجم الصورة 10 ميغابايت" });
     return;
   }
-  const result = await createScheduledUploadUrl();
+  const origin = req.get("origin") ?? `${req.protocol}://${req.get("host")}`;
+  const result = await createScheduledUploadUrl(metadata.contentType, origin);
   res.json(CreateScheduledMediaUploadResponse.parse({
     ...result,
     maxSize: metadata.contentType.startsWith("image/") ? 10_000_000 : 45_000_000,
   }));
+});
+
+scheduledMessagesRouter.put("/scheduled-messages/upload/:uploadId", async (req, res) => {
+  const contentType = req.get("content-type")?.split(";")[0]?.trim().toLowerCase() ?? "";
+  await receiveScheduledMediaUpload(req.params.uploadId!, contentType, req);
+  res.status(204).end();
 });
 
 scheduledMessagesRouter.post("/scheduled-messages", async (req, res) => {

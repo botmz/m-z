@@ -350,14 +350,15 @@ async function mapSchedules(rows: ScheduleRow[]): Promise<ScheduledMessage[]> {
     const scheduleTime = row.local_time ?? (
       row.scheduled_at ? new Date(row.scheduled_at).toISOString().slice(11, 16) : "00:00"
     );
+    const mediaAvailable = Boolean(attachment?.object_path) && row.status !== "sent";
     return {
       id: Number(row.id),
       title: row.title ?? `رسالة مجدولة ${row.id}`,
       contentKind: row.content_kind ?? attachment?.kind ?? "text",
       text: row.text || row.caption || "",
       linkUrl: row.link_url ?? null,
-      hasMedia: Boolean(attachment?.object_path),
-      mediaUrl: attachment?.object_path ? `/api/mz/scheduled-messages/${row.id}/media` : null,
+      hasMedia: mediaAvailable,
+      mediaUrl: mediaAvailable ? `/api/mz/scheduled-messages/${row.id}/media` : null,
       mediaMimeType: attachment?.content_type ?? null,
       mediaFilename: attachment?.name ?? null,
       targets: targets.get(row.id) ?? [],

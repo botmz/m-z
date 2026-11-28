@@ -98,11 +98,21 @@ export function sameOrigin(req: Request, res: Response, next: NextFunction) {
     const origin = req.get("origin");
     const allowed = [req.get("host"), req.get("x-forwarded-host")].filter(Boolean);
     const site = req.get("sec-fetch-site");
+    const pathname = new URL(req.originalUrl, "http://localhost").pathname;
+    const mediaType = req.get("content-type")?.split(";")[0]?.trim().toLowerCase();
+    const isScheduledMediaUpload =
+      req.method === "PUT" &&
+      /^\/api\/mz\/scheduled-messages\/upload\/[a-f0-9-]{36}\.(?:jpg|png|webp|mp4)$/i.test(pathname) &&
+      ["image/jpeg", "image/png", "image/webp", "video/mp4"].includes(mediaType ?? "");
     let invalidOrigin = false;
     if (origin) {
       try { invalidOrigin = !allowed.includes(new URL(origin).host); } catch { invalidOrigin = true; }
     }
-    if (invalidOrigin || site === "cross-site" || (req.method !== "DELETE" && !req.is("application/json"))) {
+    if (
+      invalidOrigin ||
+      site === "cross-site" ||
+      (req.method !== "DELETE" && !req.is("application/json") && !isScheduledMediaUpload)
+    ) {
       res.status(403).json({ error: "طلب غير مسموح من خارج لوحة التحكم" }); return;
     }
   }

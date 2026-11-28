@@ -5,7 +5,7 @@ import {
   botApi,
   TelegramApiError,
 } from "./telegram-bot";
-import { downloadScheduledMedia } from "./scheduled-storage";
+import { deleteScheduledObject, downloadScheduledMedia } from "./scheduled-storage";
 import { nextScheduleOccurrence } from "./scheduled-time";
 import { logger } from "./logger";
 
@@ -52,6 +52,7 @@ let busy = false;
 let leader: PoolClient | undefined;
 let interval: ReturnType<typeof setInterval> | undefined;
 let retryAt = 0;
+let lastMediaCleanupAt = 0;
 
 function localDate(value: string | Date): string {
   return value instanceof Date ? value.toISOString().slice(0, 10) : String(value).slice(0, 10);
@@ -285,6 +286,37 @@ async function updateOneTimeParent(client: PoolClient, scheduleId: number) {
   );
 }
 
+export async function cleanupCompletedScheduledMedia(
+  client: PoolClient,
+  removeObject = deleteScheduledObject,
+): Promise<void> {
+  try {
+    const { rows } = await client.query<{ object_path: string }>(
+      `SELECT DISTINCT a.object_path
+       FROM scheduled_message_attachments a
+       JOIN scheduled_messages s ON s.id=a.scheduled_message_id
+       WHERE s.status='sent' AND s.scheduled_at IS NULL
+         AND NOT EXISTS (
+           SELECT 1
+           FROM scheduled_message_attachments other_a
+           JOIN scheduled_messages other_s ON other_s.id=other_a.scheduled_message_id
+           WHERE other_a.object_path=a.object_path
+             AND other_s.deleted_at IS NULL
+             AND (other_s.status<>'sent' OR other_s.scheduled_at IS NOT NULL)
+         )`,
+    );
+    for (const { object_path: objectPath } of rows) {
+      try {
+        await removeObject(objectPath);
+      } catch (error) {
+        logger.warn({ message: safeError(error) }, "Could not clean up completed scheduled media");
+      }
+    }
+  } catch (error) {
+    logger.warn({ message: safeError(error) }, "Could not find completed scheduled media for cleanup");
+  }
+}
+
 async function markDeliveryFailed(client: PoolClient, id: number, error: string) {
   const { rows } = await client.query<{ schedule_id: number }>(
     `UPDATE scheduled_message_deliveries
@@ -348,6 +380,7 @@ async function sendClaimedDelivery(client: PoolClient, id: number) {
     );
     await logAttempt(client, scheduleId, id, "sent", "تم التسليم إلى Telegram", [messageId]);
     await updateOneTimeParent(client, scheduleId);
+    await cleanupCompletedScheduledMedia(client);
     await audit("info", "scheduled-messages", `أُرسلت رسالة مجدولة إلى ${delivery.destination_name}`)
       .catch((error) => logger.warn({ message: safeError(error) }, "Could not write scheduled delivery audit"));
   } catch (error) {
@@ -441,6 +474,10 @@ async function tick() {
     }
 
     await leader.query("SELECT 1");
+    if (Date.now() - lastMediaCleanupAt >= 60_000) {
+      lastMediaCleanupAt = Date.now();
+      await cleanupCompletedScheduledMedia(leader);
+    }
     await enqueueDueSchedule(leader, new Date());
     const deliveryId = await claimNextDelivery(leader);
     if (deliveryId) await sendClaimedDelivery(leader, deliveryId);
