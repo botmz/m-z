@@ -72,6 +72,6 @@ ENV PORT=8080
 ENV MZ_AUTO_MIGRATE=true
 EXPOSE 8080
 
-USER 1000:1000
-
-CMD sh -c "PORT=3000 node --enable-source-maps /app/artifacts/api-server/dist/index.mjs & nginx -g 'daemon off;'"
+# Start as root only to fix ownership of the mounted volume (root-owned by
+# default), then drop to uid 1000 for the actual processes.
+CMD sh -c "for d in \"$MEDIA_DIR\" /data; do [ -n \"$d\" ] && [ -d \"$d\" ] && chown -R 1000:1000 \"$d\" 2>/dev/null; done; exec setpriv --reuid=1000 --regid=1000 --init-groups sh -c \"PORT=3000 node --enable-source-maps /app/artifacts/api-server/dist/index.mjs & nginx -g 'daemon off;'\""
