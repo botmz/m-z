@@ -51,7 +51,9 @@ export function channelRow(row: Record<string, any>, kind: "source" | "destinati
     prefix: typeof config.prefix === "string" ? config.prefix : "",
     suffix: typeof config.suffix === "string" ? config.suffix : "",
     filter: config.filter === "text" || config.filter === "recommendations" ? config.filter : "all",
-    mediaMode: config.mediaMode === "textOnly" ? "textOnly" : "include",
+    mediaMode: kind === "source" && config.mediaMode === "mediaOnly"
+      ? "mediaOnly"
+      : config.mediaMode === "textOnly" ? "textOnly" : "include",
     marketEnabled: typeof config.marketEnabled === "boolean" ? config.marketEnabled : false,
     showGold: typeof config.showGold === "boolean" ? config.showGold : true,
     showBitcoin: typeof config.showBitcoin === "boolean" ? config.showBitcoin : true,

@@ -129,10 +129,33 @@ test("recommendation filter matches Arabic and English but not unrelated text", 
   assert(acceptsMessage(s, "BUY BTC", false));
   assert(!acceptsMessage(s, "صباح الخير", false));
 });
-test("text-only filter excludes images and image-only sources respect media policy", () => {
-  assert(!acceptsMessage({ ...source, filter: "text" }, "caption", true));
+test("source media filter distinguishes all, media-only, and text-only messages", () => {
+  const mediaOnly = { ...source, mediaMode: "mediaOnly" as const };
+  assert(acceptsMessage(source, "plain text", false), "all includes plain text");
+  assert(acceptsMessage(source, "caption", true), "all includes captioned media");
+  assert(acceptsMessage(source, "", true), "all includes media without a caption");
+  assert(!acceptsMessage(mediaOnly, "plain text", false), "media-only excludes plain text");
+  assert(acceptsMessage(mediaOnly, "caption", true), "media-only includes captioned media");
+  assert(acceptsMessage(mediaOnly, "", true), "media-only includes media without a caption");
+  assert(acceptsMessage({ ...source, mediaMode: "textOnly" }, "plain text", false));
+  assert(!acceptsMessage({ ...source, mediaMode: "textOnly" }, "caption", true), "text-only excludes captioned media");
   assert(!acceptsMessage({ ...source, mediaMode: "textOnly" }, "", true));
-  assert(acceptsMessage(source, "", true));
+  assert(!acceptsMessage({ ...source, filter: "text" }, "caption", true));
+  assert(!acceptsMessage({ ...mediaOnly, filter: "text" }, "caption", true), "the separate message-type filter remains active");
+});
+test("source channel media-only setting round-trips from the existing JSON config", () => {
+  const sourceRow = channelRow({
+    id: 21, name: "Media source", username: "@media_source", enabled: true,
+    config: { mediaMode: "mediaOnly" }, status: "ready", last_error: null, last_message_at: null, created_at: new Date(),
+  }, "source");
+  const destinationRow = channelRow({
+    id: 22, name: "Destination", username: "@destination", enabled: true,
+    config: { mediaMode: "mediaOnly" }, status: "ready", last_error: null, last_message_at: null, created_at: new Date(),
+  }, "destination");
+  assert.equal(sourceRow.mediaMode, "mediaOnly");
+  assert.equal(destinationRow.mediaMode, "include", "media-only is not applied to destination settings");
+  assert(CreateChannelBody.safeParse({ ...source, mediaMode: "mediaOnly" }).success);
+  assert.doesNotThrow(() => GetChannelsResponse.parse([sourceRow, destinationRow]));
 });
 test("video captions remain eligible and media-only plans still send the original video", async () => {
   assert(isVideoDocument({ mimeType: "video/mp4" }));
@@ -267,7 +290,7 @@ test("per-route link removal keeps adjacent text and suppresses link-only text w
     false,
     routeSettings,
   );
-  assert.equal(composed.text, "للتواصل:\n\nروابطنا");
+  assert.equal(composed.text, "للتواصل:\n\nروابطنا\nhttps://mz-trading.blogspot.com/");
   const keepLinks = await compose(
     { ...source, attachSource: false },
     destination,

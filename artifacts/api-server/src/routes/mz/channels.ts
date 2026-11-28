@@ -14,6 +14,10 @@ export const channelRouter: IRouter = Router();
 channelRouter.get("/channels", async (_req, res) => { res.json(GetChannelsResponse.parse(await channels())); });
 channelRouter.post("/channels", async (req, res) => {
   const input = CreateChannelBody.parse(req.body);
+  if (input.kind === "destination" && input.mediaMode === "mediaOnly") {
+    res.status(400).json({ error: "خيار «صور فقط» متاح للمصادر فقط" });
+    return;
+  }
   const username = normalizeUsername(input.username);
   const table = input.kind === "source" ? "source_channels" : "destination_channels";
   const { rows } = await pool.query(`INSERT INTO ${table}(name,username,enabled,config) VALUES($1,$2,$3,$4) RETURNING *`,
@@ -26,6 +30,10 @@ channelRouter.put("/channels/:id", async (req, res) => {
   const input = UpdateChannelBody.parse(req.body);
   const existing = await channel(id);
   if (input.kind !== existing.kind) { res.status(400).json({ error: "لا يمكن تغيير نوع القناة" }); return; }
+  if (input.kind === "destination" && input.mediaMode === "mediaOnly") {
+    res.status(400).json({ error: "خيار «صور فقط» متاح للمصادر فقط" });
+    return;
+  }
   const username = normalizeUsername(input.username);
   const changed = username !== existing.username;
   const table = input.kind === "source" ? "source_channels" : "destination_channels";

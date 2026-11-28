@@ -136,6 +136,11 @@ export function fmtDate(iso: string | null | undefined, tz?: string): string {
 
 export const filterLabels = { all: 'كل الرسائل', text: 'النصوص فقط', recommendations: 'التوصيات فقط' };
 export const mediaLabels = { include: 'تضمين الوسائط', textOnly: 'النص فقط' };
+export const sourceMediaLabels = {
+  include: 'الكل (تضمين جميع الرسائل النصية والوسائط)',
+  mediaOnly: 'صور فقط (إرسال الرسائل التي تحتوي على صور/وسائط فقط)',
+  textOnly: 'نص فقط (إرسال الرسائل النصية فقط واستبعاد الصور/الوسائط)',
+};
 export const orderLabels = { goldFirst: 'الذهب أولاً', bitcoinFirst: 'البتكوين أولاً' };
 export const staleLabels = { hide: 'إخفاء الأسعار القديمة', lastKnown: 'عرض آخر سعر معروف' };
 export const formatLabels = { plain: 'نص عادي', html: 'HTML' };

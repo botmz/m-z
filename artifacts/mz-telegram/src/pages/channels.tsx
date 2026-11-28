@@ -16,7 +16,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Empty, ErrorBox, Field, PageHeader, Panel, RowsSkeleton, Sel, StatusBadge } from '@/components/mz-ui';
 import {
-  channelToInput, defaultChannel, filterLabels, formatLabels, mediaLabels, orderLabels,
+  channelToInput, defaultChannel, filterLabels, formatLabels, mediaLabels, sourceMediaLabels, orderLabels,
   reportError, reportResult, staleLabels,
 } from '@/lib/mz';
 import { useFmt } from '@/lib/use-fmt';
@@ -184,7 +184,7 @@ function ChannelForm({
                 <p className="mt-1 text-xs text-muted-foreground">هذه قيمة افتراضية للمسارات الجديدة؛ إعداد «حذف الروابط من الرسائل» المحفوظ لكل مسار له الأولوية. عند التفعيل تبقى عبارة التوقيع ويُحذف الرابط منها أيضاً.</p>
               </div>
               <Field label="نوع الرسائل"><Sel value={f.filter} onChange={(e) => set('filter', e.target.value as ChannelInput['filter'])} options={opts(filterLabels)} data-testid="select-filter" /></Field>
-              <Field label="الوسائط"><Sel value={f.mediaMode} onChange={(e) => set('mediaMode', e.target.value as ChannelInput['mediaMode'])} options={opts(mediaLabels)} data-testid="select-media" /></Field>
+              <Field label="الوسائط"><Sel value={f.mediaMode} onChange={(e) => set('mediaMode', e.target.value as ChannelInput['mediaMode'])} options={opts(sourceMediaLabels)} data-testid="select-media" /></Field>
               <div className="sm:col-span-2"><Toggle id="attach" label="إرفاق اسم المصدر" checked={f.attachSource} onChange={(v) => set('attachSource', v)} /></div>
             </>
           ) : (

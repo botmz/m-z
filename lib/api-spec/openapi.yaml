@@ -498,7 +498,7 @@ components:
         prefix: { type: string, maxLength: 1000 }
         suffix: { type: string, maxLength: 1000 }
         filter: { type: string, enum: [all, text, recommendations] }
-        mediaMode: { type: string, enum: [include, textOnly] }
+        mediaMode: { type: string, enum: [include, mediaOnly, textOnly] }
         marketEnabled: { type: boolean }
         showGold: { type: boolean }
         showBitcoin: { type: boolean }

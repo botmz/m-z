@@ -10,5 +10,6 @@ export type ChannelInputMediaMode = typeof ChannelInputMediaMode[keyof typeof Ch
 
 export const ChannelInputMediaMode = {
   include: 'include',
+  mediaOnly: 'mediaOnly',
   textOnly: 'textOnly',
 } as const;

@@ -32,9 +32,11 @@ export function acceptsMessage(
 ) {
   if (!source.enabled) return false;
   if (isBotTestMessage(text)) return false;
+  if (source.mediaMode === "mediaOnly" && !hasMedia) return false;
+  if (source.mediaMode === "textOnly" && hasMedia) return false;
   if (source.filter === "text" && hasMedia) return false;
   if (source.filter === "recommendations" && text && !/(شراء|بيع|هدف|وقف|دخول|توصية|\bbuy\b|\bsell\b|entry|take.?profit|stop.?loss)/i.test(text)) return false;
-  return Boolean(text || (hasMedia && source.mediaMode === "include"));
+  return Boolean(text || hasMedia);
 }
 // Preserve non-overlapping Telegram emphasis and text links without accepting HTML from message text.
 export function originalHtml(text: string, entities: any[] = []) {

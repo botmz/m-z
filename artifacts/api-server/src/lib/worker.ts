@@ -134,10 +134,10 @@ export async function processDelivery(id: number, {
       );
       let mediaKind = delivery.media_kind ?? "none";
       if (delivery.has_photo && (!mediaKind || mediaKind === "none") &&
-        source.mediaMode === "include" && (routeContent.showImages || routeContent.showVideos || routeContent.showFiles)) {
+        source.mediaMode !== "textOnly" && (routeContent.showImages || routeContent.showVideos || routeContent.showFiles)) {
         mediaKind = await sourceMessageMediaKind(source, delivery.telegram_message_id) ?? "none";
       }
-      const hasMedia = source.mediaMode === "include" && routeAllowsMedia(mediaKind, routeContent);
+      const hasMedia = source.mediaMode !== "textOnly" && routeAllowsMedia(mediaKind, routeContent);
       const canHtml = destination.format === "html";
       plan = createSendPlan(composed.text, composed.html, hasMedia, canHtml);
       if (!composed.text.trim() && !hasMedia) {
