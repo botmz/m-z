@@ -40,7 +40,7 @@ start_api() {
     if curl --fail --silent "http://127.0.0.1:$API_PORT/api/healthz" >/dev/null; then
       curl --fail --silent "http://127.0.0.1:$API_PORT/login" -o "$TEST_ROOT/login.html"
       cmp -s "$TEST_ROOT/login.html" artifacts/mz-telegram/dist/public/index.html
-      asset_path="$(grep -oE '/assets/[^\" ]+\\.(js|css)' "$TEST_ROOT/login.html" | head -n 1)"
+      asset_path="$(grep -oE '/assets/[^\" ]+\.(js|css)' "$TEST_ROOT/login.html" | head -n 1)"
       test -n "$asset_path"
       curl --fail --silent "http://127.0.0.1:$API_PORT$asset_path" -o "$TEST_ROOT/frontend-asset"
       test -s "$TEST_ROOT/frontend-asset"
