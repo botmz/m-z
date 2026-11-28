@@ -74,4 +74,21 @@ EXPOSE 8080
 
 # Start as root only to fix ownership of the mounted volume (root-owned by
 # default), then drop to uid 1000 for the actual processes.
-CMD sh -c "for d in \"$MEDIA_DIR\" /data; do [ -n \"$d\" ] && [ -d \"$d\" ] && chown -R 1000:1000 \"$d\" 2>/dev/null; done; exec setpriv --reuid=1000 --regid=1000 --init-groups sh -c \"PORT=3000 node --enable-source-maps /app/artifacts/api-server/dist/index.mjs & nginx -g 'daemon off;'\""
+RUN cat > /entrypoint.sh <<'EOF'
+#!/bin/sh
+echo "entrypoint: uid=$(id -u) MEDIA_DIR=${MEDIA_DIR:-unset}"
+if [ "$(id -u)" = "0" ]; then
+  for d in "$MEDIA_DIR" /data; do
+    if [ -n "$d" ] && [ -d "$d" ]; then
+      chown -R 1000:1000 "$d" || echo "entrypoint: chown failed for $d"
+      ls -ld "$d"
+    fi
+  done
+  exec setpriv --reuid=1000 --regid=1000 --init-groups sh -c "PORT=3000 node --enable-source-maps /app/artifacts/api-server/dist/index.mjs & exec nginx -g 'daemon off;'"
+fi
+PORT=3000 node --enable-source-maps /app/artifacts/api-server/dist/index.mjs &
+exec nginx -g 'daemon off;'
+EOF
+RUN chmod +x /entrypoint.sh
+
+CMD ["/entrypoint.sh"]
