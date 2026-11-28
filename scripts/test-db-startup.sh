@@ -81,13 +81,29 @@ route_destination_id="$(sql "INSERT INTO destination_channels(name,username,enab
 unrelated_source_id="$(sql "INSERT INTO source_channels(name,username,enabled) VALUES ('Unrelated routing source','@unrelated_routing_source',true) RETURNING id")"
 unrelated_destination_id="$(sql "INSERT INTO destination_channels(name,username,enabled) VALUES ('Unrelated routing destination','@unrelated_routing_destination',true) RETURNING id")"
 sql "INSERT INTO routing_rules(source_id,destination_id) VALUES ($unrelated_source_id,$unrelated_destination_id)" >/dev/null
+scheduled_lock_status=""
+for attempt in $(seq 1 20); do
+  scheduled_lock_status="$(sql 'SELECT pg_try_advisory_lock(128006,2)')"
+  [[ "$scheduled_lock_status" == "f" ]] && break
+  sleep 0.2
+done
+test "$scheduled_lock_status" = "f"
 curl --fail --silent --show-error --max-time 15 -b "$cookie_jar" \
   -X PUT -H "Origin: $origin" -H "Content-Type: application/json" \
   -d "{\"destinationIds\":[-$route_destination_id]}" \
   "$origin/api/mz/channels/$route_source_id/routing" >/dev/null
 test "$(sql "SELECT destination_id FROM routing_rules WHERE source_id=$route_source_id")" = "$route_destination_id"
 test "$(sql "SELECT destination_id FROM routing_rules WHERE source_id=$unrelated_source_id")" = "$unrelated_destination_id"
-echo "PASS: authenticated source-routing API saves while workers are active without changing another source's route."
+route_error_status="$(curl --silent --show-error --max-time 15 -b "$cookie_jar" \
+  -o "$TEST_ROOT/routing-error.json" -w '%{http_code}' \
+  -X PUT -H "Origin: $origin" -H "Content-Type: application/json" \
+  -d '{"destinationIds":[-2147483647]}' \
+  "$origin/api/mz/channels/$route_source_id/routing")"
+test "$route_error_status" = "400"
+grep -Fq "إحدى قنوات الوجهة المحددة غير موجودة" "$TEST_ROOT/api.log"
+! grep -Fq "isolated-test-only-session-secret-at-least-32-characters" "$TEST_ROOT/api.log"
+! grep -Fq "isolated-test-only-owner-password" "$TEST_ROOT/api.log"
+echo "PASS: routing API saves with scheduled-worker lock held, preserves unrelated routes, and logs a safe actionable error."
 
 upload_file="$TEST_ROOT/upload.png"
 printf 'authenticated-upload-test' >"$upload_file"

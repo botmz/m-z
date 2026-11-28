@@ -23,8 +23,10 @@ const errorHandler: ErrorRequestHandler = (error, req, res, _next) => {
   }
   if (error?.code === "23505") { res.status(409).json({ error: "القناة أو قاعدة الربط موجودة بالفعل" }); return; }
   const status = typeof error?.status === "number" && error.status >= 400 && error.status < 500 ? error.status : 500;
-  req.log.error({ message: safeError(error) }, "MZ API error");
-  res.status(status).json({ error: status < 500 ? safeError(error) : "تعذر إتمام العملية. راجع حالة الخدمات أو سجل الخادم" });
+  const safeMessage = safeError(error);
+  const errorCode = typeof error?.code === "string" ? error.code : undefined;
+  req.log.error({ message: safeMessage, ...(errorCode ? { code: errorCode } : {}) }, "MZ API error");
+  res.status(status).json({ error: status < 500 ? safeMessage : "تعذر إتمام العملية. راجع حالة الخدمات أو سجل الخادم" });
 };
 router.use(errorHandler);
 export default router;
