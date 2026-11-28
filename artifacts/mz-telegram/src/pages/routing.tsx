@@ -301,7 +301,7 @@ export default function RoutingPage() {
                                   const mediaAvailable = s.mediaMode === 'include' &&
                                     (value.showImages || value.showVideos || value.showFiles);
                                   const pricesAvailable = value.showMarketPrices && d.marketEnabled;
-                                  const signatureAvailable = value.showSignature && d.signatureEnabled && Boolean(d.suffix.trim());
+                                  const signatureAvailable = value.showSignature && d.signatureEnabled && Boolean(d.suffix);
                                   const empty = !value.showText && !mediaAvailable && !pricesAvailable && !signatureAvailable;
                                   return empty ? (
                                     <p className="mt-2 rounded-md border border-warn/40 bg-warn/10 px-3 py-2 text-xs text-warn" role="alert" data-testid={`warning-empty-route-${s.id}-${d.id}`}>

@@ -88,10 +88,10 @@ export async function compose(
     }
   }
   const suffix: string[] = [];
-  if (destination.signatureEnabled && content.showSignature && destination.suffix.trim()) {
-    const configuredSignature = destination.suffix.trim();
-    const signature = content.showLinks ? configuredSignature : removeTextLinks(configuredSignature).text.trim();
-    if (signature) suffix.push(signature);
+  if (destination.signatureEnabled && content.showSignature && destination.suffix.length > 0) {
+    // Destination signatures are configured content, not source text: preserve
+    // their URLs, line breaks, and whitespace even when source links are filtered.
+    suffix.push(destination.suffix);
   }
   const channelUrl = sourceLink(source.username);
   const existingText = [...prefix, cleanedBody.text, ...suffix].join("\n")
@@ -130,7 +130,7 @@ export function splitText(text: string, max = 4000): string[] {
 }
 
 export type ComposedPart = { method: "sendMessage" | "sendMedia"; text: string; html?: string };
-export const CURRENT_LINK_POLICY_VERSION = 2;
+export const CURRENT_LINK_POLICY_VERSION = 3;
 export function savedPlanNeedsLinkRefresh(removeLinks: boolean, savedVersion: unknown) {
   return removeLinks && savedVersion !== CURRENT_LINK_POLICY_VERSION;
 }

@@ -37,6 +37,9 @@ const server = app.listen(port, "0.0.0.0", (err) => {
     process.exit(1);
   }
 
+  server.requestTimeout = 120_000;
+  server.headersTimeout = 120_000;
+  server.setTimeout(120_000);
   logger.info({ port }, "Server listening");
   startWorker();
   startScheduledWorker();

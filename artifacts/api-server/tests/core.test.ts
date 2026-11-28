@@ -1,6 +1,6 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { acceptsMessage, containsLink, sourceLink, splitText, originalHtml, escapeHtml, marketPriceLine, compose, createSendPlan, isBotTestMessage, savedPlanDisposition, savedPlanNeedsLinkRefresh } from "../src/lib/composition";
+import { acceptsMessage, containsLink, sourceLink, splitText, originalHtml, escapeHtml, marketPriceLine, compose, createSendPlan, isBotTestMessage, savedPlanDisposition, savedPlanNeedsLinkRefresh, CURRENT_LINK_POLICY_VERSION } from "../src/lib/composition";
 import { removeSourceReferences, removeTextLinks } from "../src/lib/source-reference";
 import { direction } from "../src/lib/market";
 import { channelRow, normalizeUsername, sameTelegramUsername, pool, claimDelivery, type Channel } from "../src/lib/store";
@@ -305,7 +305,8 @@ test("legacy saved plans are rebuilt unless a converted partial send needs revie
 test("queued plans refresh old link filtering before any signature URL can be resent", () => {
   assert(savedPlanNeedsLinkRefresh(true, undefined));
   assert(savedPlanNeedsLinkRefresh(true, 1));
-  assert(!savedPlanNeedsLinkRefresh(true, 2));
+  assert(savedPlanNeedsLinkRefresh(true, 2));
+  assert(!savedPlanNeedsLinkRefresh(true, CURRENT_LINK_POLICY_VERSION));
   assert(!savedPlanNeedsLinkRefresh(false, undefined));
 });
 test("destination signature is appended only when enabled", async () => {
@@ -384,7 +385,7 @@ test("route exclusions match only a normalized full message on that route", () =
   assert(!isRouteMessageExcluded("صباح الخير يا جماعة", excludedRoute));
   assert(!isRouteMessageExcluded("555", otherRoute));
 });
-test("link removal preserves destination signature text without its URL", async () => {
+test("link removal preserves source filtering and the complete destination signature", async () => {
   const composed = await compose(
     {
       ...source,
@@ -403,11 +404,47 @@ test("link removal preserves destination signature text without its URL", async 
       suffix: "القناة الرسمية https://t.me/mz05999",
     },
     "خبر مهم https://t.me/unit_test/123",
+    undefined,
+    [],
+    false,
+    { showLinks: false },
   );
   assert(!composed.text.includes("https://t.me/unit_test/123"));
-  assert(!composed.text.includes("https://t.me/mz05999"));
-  assert(composed.text.includes("القناة الرسمية"));
-  assert(composed.text.includes("خبر مهم"));
+  assert.equal(composed.text, "خبر مهم\n\nالقناة الرسمية https://t.me/mz05999");
+});
+test("multiline destination signatures preserve URLs, whitespace, and the original message", async () => {
+  const signature = "تابعنا\nhttps://example.com/contact?source=telegram\nالسطر الأخير  ";
+  const original = "الرسالة الأصلية\nالسطر الثاني";
+  const destination: Channel = {
+    ...source,
+    id: -2,
+    kind: "destination",
+    username: "@destination",
+    attachSource: false,
+    signatureEnabled: true,
+    suffix: signature,
+  };
+  const composed = await compose(
+    { ...source, attachSource: false },
+    destination,
+    `${original}\nhttps://source.example/story`,
+    undefined,
+    [],
+    false,
+    { showLinks: false },
+  );
+  assert.equal(composed.text, `${original}\n\n${signature}`);
+
+  const withSourceLinks = await compose(
+    { ...source, attachSource: false },
+    destination,
+    `${original}\nhttps://source.example/story`,
+    undefined,
+    [],
+    false,
+    { showLinks: true },
+  );
+  assert.equal(withSourceLinks.text, `${original}\nhttps://source.example/story\n\n${signature}`);
 });
 test("market price line omits provider and timestamp while retaining stale-price warning", () => {
   const fresh = marketPriceLine("BTC/USD", 81671.65, "down", false);
