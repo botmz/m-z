@@ -1,9 +1,11 @@
 import type { PoolClient } from "@workspace/db";
 import type { ScheduledMessage, ScheduledMessageInput } from "@workspace/api-zod";
-import { pool, audit } from "./store";
+import { pool, audit, safeError } from "./store";
+import { logger } from "./logger";
 import { testDestination } from "./telegram-bot";
 import { nextScheduleOccurrence, type SchedulePattern } from "./scheduled-time";
 import { verifyScheduledUpload } from "./scheduled-storage";
+import { writeScheduledAuditBestEffort } from "./scheduled-audit";
 
 type DestinationRow = {
   id: number;
@@ -423,7 +425,13 @@ export async function createScheduledMessage(input: ScheduledMessageInput): Prom
     await insertAttachment(client, scheduleId, input);
     return scheduleId;
   });
-  await audit("info", "scheduled-messages", `تمت إضافة رسالة مجدولة رقم ${id} إلى ${destinations.length} وجهة`);
+  await writeScheduledAuditBestEffort(
+    () => audit("info", "scheduled-messages", `تمت إضافة رسالة مجدولة رقم ${id} إلى ${destinations.length} وجهة`),
+    (error) => logger.warn(
+      { scheduleId: id, message: safeError(error) },
+      "Could not write scheduled-message creation audit",
+    ),
+  );
   return getScheduledMessageById(id);
 }
 
