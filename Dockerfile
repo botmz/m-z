@@ -81,14 +81,25 @@ if [ "$(id -u)" = "0" ]; then
   for d in "$MEDIA_DIR" /data; do
     if [ -n "$d" ] && [ -d "$d" ]; then
       chown -R 1000:1000 "$d" || echo "entrypoint: chown failed for $d"
-      ls -ld "$d"
     fi
   done
-  exec setpriv --reuid=1000 --regid=1000 --init-groups sh -c "PORT=3000 node --enable-source-maps /app/artifacts/api-server/dist/index.mjs & exec nginx -g 'daemon off;'"
+  exec setpriv --reuid=1000 --regid=1000 --init-groups /supervise.sh
 fi
-PORT=3000 node --enable-source-maps /app/artifacts/api-server/dist/index.mjs &
-exec nginx -g 'daemon off;'
+exec /supervise.sh
 EOF
-RUN chmod +x /entrypoint.sh
+# Runs API + nginx; if either dies the container exits so Railway restarts it.
+RUN cat > /supervise.sh <<'EOF'
+#!/bin/sh
+PORT=3000 node --enable-source-maps /app/artifacts/api-server/dist/index.mjs &
+API=$!
+nginx -g 'daemon off;' &
+WEB=$!
+trap 'kill $API $WEB 2>/dev/null; exit 0' TERM INT
+while kill -0 $API 2>/dev/null && kill -0 $WEB 2>/dev/null; do sleep 2; done
+echo "supervise: a process exited (api=$API web=$WEB); stopping container"
+kill $API $WEB 2>/dev/null
+exit 1
+EOF
+RUN chmod +x /entrypoint.sh /supervise.sh
 
 CMD ["/entrypoint.sh"]
