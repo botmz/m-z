@@ -18,7 +18,13 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Empty, ErrorBox, Field, PageHeader, Panel, RowsSkeleton, StatusBadge } from '@/components/mz-ui';
 
-const DAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+const DAYS = [
+  { label: 'السبت', value: 6 }, { label: 'الأحد', value: 0 }, { label: 'الاثنين', value: 1 },
+  { label: 'الثلاثاء', value: 2 }, { label: 'الأربعاء', value: 3 }, { label: 'الخميس', value: 4 },
+  { label: 'الجمعة', value: 5 },
+];
+const WORKDAYS = [1, 2, 3, 4, 5];
+const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
 const MAX_MEDIA_SIZE = 45_000_000;
 const ACCEPTED_MEDIA = ['image/jpeg', 'image/png', 'image/webp', 'video/mp4'];
 const statusText: Record<string, string> = {
@@ -28,6 +34,19 @@ const statusText: Record<string, string> = {
 };
 const contentText: Record<string, string> = { text: 'نص', photo: 'صورة', video: 'فيديو', link: 'رابط' };
 const scheduleText: Record<string, string> = { once: 'مرة واحدة', daily: 'يومياً', weekly: 'أسبوعياً' };
+const repeatDaysText = (days: number[]) =>
+  DAYS.filter((day) => days.includes(day.value)).map((day) => day.label).join('، ') || 'لم تُحدد أيام';
+const dateInTimezone = (timezone: string) => {
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit',
+    }).formatToParts(new Date());
+    const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+    return `${values.year}-${values.month}-${values.day}`;
+  } catch {
+    return new Date().toISOString().slice(0, 10);
+  }
+};
 const dateTime = (value: string | null, timezone?: string) => {
   if (!value) return '—';
   try {
@@ -46,12 +65,15 @@ const errorText = (error: unknown) => {
 type Draft = Omit<ScheduledMessageInput, 'mediaObjectPath' | 'mediaMimeType' | 'mediaFilename' | 'mediaSize'> & {
   mediaObjectPath: string | null; mediaMimeType: string | null; mediaFilename: string | null; mediaSize: number | null;
 };
-const emptyDraft = (): Draft => ({
-  title: '', contentKind: 'text', text: '', linkUrl: null,
-  mediaObjectPath: null, mediaMimeType: null, mediaFilename: null, mediaSize: null,
-  destinationIds: [], scheduleType: 'once', timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
-  startDate: new Date().toISOString().slice(0, 10), localTime: '09:00', repeatDays: [], endsOn: null,
-});
+const emptyDraft = (): Draft => {
+  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Hebron';
+  return {
+    title: '', contentKind: 'text', text: '', linkUrl: null,
+    mediaObjectPath: null, mediaMimeType: null, mediaFilename: null, mediaSize: null,
+    destinationIds: [], scheduleType: 'once', timezone,
+    startDate: dateInTimezone(timezone), localTime: '09:00', repeatDays: [], endsOn: null,
+  };
+};
 
 function MediaPreview({ message }: { message: ScheduledMessage }) {
   const media = useGetScheduledMessageMedia(message.id, {
@@ -144,7 +166,10 @@ function MessageForm({
         mediaObjectPath = null; mediaMimeType = null; mediaFilename = null; mediaSize = null;
       }
       const payload: ScheduledMessageInput = {
-        ...draft, title: draft.title.trim(), text: draft.text, linkUrl: draft.contentKind === 'link' ? draft.linkUrl?.trim() ?? null : null,
+        ...draft, title: draft.title.trim(), text: draft.text,
+        repeatDays: draft.scheduleType === 'weekly' ? draft.repeatDays : [],
+        endsOn: draft.scheduleType === 'once' ? null : draft.endsOn,
+        linkUrl: draft.contentKind === 'link' ? draft.linkUrl?.trim() ?? null : null,
         mediaObjectPath: needsMedia ? mediaObjectPath : null, mediaMimeType: needsMedia ? mediaMimeType : null,
         mediaFilename: needsMedia ? mediaFilename : null, mediaSize: needsMedia ? mediaSize : null,
       };
@@ -201,13 +226,24 @@ function MessageForm({
             <p className="text-xs text-muted-foreground">الخادم يتحقق من صحة معرّف الوجهة ومن صلاحية البوت للنشر؛ لا تُحفظ الرسالة عند فشل التحقق.</p>
           </div>
           <Field label="التكرار"><select className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm" value={draft.scheduleType} onChange={(e) => set('scheduleType', e.target.value as Draft['scheduleType'])} data-testid="select-schedule-type"><option value="once">مرة واحدة</option><option value="daily">يومياً</option><option value="weekly">أسبوعياً</option></select></Field>
+          {draft.scheduleType === 'weekly' && <div className="sm:col-span-2 space-y-2" data-testid="group-repeat-days">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-sm font-semibold">أيام التكرار</div>
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" size="sm" variant="outline" onClick={() => set('repeatDays', WORKDAYS)} data-testid="button-select-workdays">أيام العمل (الاثنين-الجمعة)</Button>
+                <Button type="button" size="sm" variant="outline" onClick={() => set('repeatDays', ALL_DAYS)} data-testid="button-select-all-days">كل الأيام</Button>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2" role="group" aria-label="اختيار أيام الأسبوع">
+              {DAYS.map(({ label, value }) => {
+                const selected = draft.repeatDays.includes(value);
+                return <button type="button" key={value} aria-pressed={selected} aria-label={`التكرار يوم ${label}`} onClick={() => set('repeatDays', selected ? draft.repeatDays.filter((day) => day !== value) : [...draft.repeatDays, value].sort((a, b) => a - b))} className={`rounded-md border px-3 py-1.5 text-sm ${selected ? 'border-gold bg-gold/10 text-gold' : 'border-border hover:border-gold/50'}`} data-testid={`toggle-repeat-day-${value}`}>{label}</button>;
+              })}
+            </div>
+          </div>}
           <Field label="المنطقة الزمنية"><Input value={draft.timezone} maxLength={100} onChange={(e) => set('timezone', e.target.value)} dir="ltr" data-testid="input-timezone" /></Field>
           <Field label="تاريخ البدء"><Input type="date" value={draft.startDate} onChange={(e) => set('startDate', e.target.value)} data-testid="input-start-date" /></Field>
           <Field label="الوقت المحلي"><Input type="time" value={draft.localTime} onChange={(e) => set('localTime', e.target.value)} data-testid="input-local-time" /></Field>
-          {draft.scheduleType === 'weekly' && <div className="sm:col-span-2 space-y-2"><div className="text-sm font-semibold">أيام التكرار</div><div className="flex flex-wrap gap-2">{DAYS.map((day, index) => {
-            const selected = draft.repeatDays.includes(index);
-            return <button type="button" key={day} aria-pressed={selected} onClick={() => set('repeatDays', selected ? draft.repeatDays.filter((d) => d !== index) : [...draft.repeatDays, index].sort())} className={`rounded-md border px-3 py-1.5 text-sm ${selected ? 'border-gold bg-gold/10 text-gold' : 'border-border'}`} data-testid={`toggle-repeat-day-${index}`}>{day}</button>;
-          })}</div></div>}
           {draft.scheduleType !== 'once' && <Field label="ينتهي في (اختياري)"><Input type="date" min={draft.startDate} value={draft.endsOn ?? ''} onChange={(e) => set('endsOn', e.target.value || null)} data-testid="input-ends-on" /></Field>}
           <p className="sm:col-span-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">التاريخ والوقت يفسرهما الخادم وفق المنطقة الزمنية المحددة. راجع سجل التسليم بعد النشر لتتبع المحاولات والنتيجة.</p>
           {(formError || saveError) && <p role="alert" className="sm:col-span-2 rounded-md border border-danger/30 bg-danger/5 p-3 text-sm text-danger" data-testid="text-scheduled-form-error">{formError || saveError}</p>}
@@ -284,6 +320,7 @@ export default function ScheduledPage() {
                 <div className="grid size-10 shrink-0 place-items-center rounded-md border border-gold/30 bg-gold/5 text-gold">{message.contentKind === 'photo' ? <Image className="size-4" /> : message.contentKind === 'video' ? <FileVideo2 className="size-4" /> : message.contentKind === 'link' ? <Link2 className="size-4" /> : <Send className="size-4" />}</div>
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2"><h2 className="font-bold" data-testid={`text-scheduled-title-${message.id}`}>{message.title}</h2><StatusBadge status={message.status} label={statusText[message.status] ?? message.status} /><span className="rounded-full border border-border px-2 py-0.5 text-xs text-muted-foreground">{contentText[message.contentKind]} · {scheduleText[message.scheduleType]}</span></div>
+                  {message.scheduleType === 'weekly' && <p className="mt-1 text-xs text-gold" data-testid={`text-repeat-days-${message.id}`}>الأيام: {repeatDaysText(message.repeatDays)}</p>}
                   <p className="mt-1 line-clamp-2 whitespace-pre-wrap break-words text-sm text-muted-foreground" data-testid={`text-scheduled-content-${message.id}`}>{message.text || message.linkUrl || '—'}</p>
                   <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
                      <span data-testid={`text-next-run-${message.id}`}><Clock3 className="me-1 inline size-3" />التالي: {message.nextRunAt ? dateTime(message.nextRunAt, message.timezone) : 'لا يوجد موعد قادم'}</span>

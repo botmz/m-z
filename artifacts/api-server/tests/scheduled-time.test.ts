@@ -7,11 +7,11 @@ import {
 } from "../src/lib/scheduled-time";
 
 test("converts a local schedule time using its IANA timezone", () => {
-  const instant = localDateTimeToUtc("2026-11-27", "09:15", "Asia/Jerusalem");
-  assert.equal(localDateAt(instant, "Asia/Jerusalem"), "2026-11-27");
+  const instant = localDateTimeToUtc("2026-11-27", "09:15", "Asia/Hebron");
+  assert.equal(localDateAt(instant, "Asia/Hebron"), "2026-11-27");
   assert.equal(
     new Intl.DateTimeFormat("en-GB", {
-      timeZone: "Asia/Jerusalem",
+      timeZone: "Asia/Hebron",
       hour: "2-digit",
       minute: "2-digit",
       hourCycle: "h23",
@@ -48,6 +48,71 @@ test("weekly recurrence picks the next selected weekday", () => {
     new Date("2026-11-26T12:00:00.000Z"),
   );
   assert.equal(next?.toISOString(), "2026-11-30T08:15:00.000Z");
+});
+
+test("weekday schedules skip Saturday and Sunday when only Monday to Friday are selected", () => {
+  const next = nextScheduleOccurrence(
+    {
+      scheduleType: "weekly",
+      timezone: "UTC",
+      startDate: "2026-11-01",
+      localTime: "09:00",
+      repeatDays: [1, 2, 3, 4, 5],
+      endsOn: null,
+    },
+    new Date("2026-11-27T09:01:00.000Z"),
+  );
+  assert.equal(next?.toISOString(), "2026-11-30T09:00:00.000Z");
+});
+
+test("changing the selected weekdays changes the next occurrence", () => {
+  const schedule = {
+    scheduleType: "weekly" as const,
+    timezone: "UTC",
+    startDate: "2026-11-01",
+    localTime: "10:00",
+    repeatDays: [1],
+    endsOn: null,
+  };
+  const after = new Date("2026-11-30T08:00:00.000Z");
+  assert.equal(
+    nextScheduleOccurrence(schedule, after)?.toISOString(),
+    "2026-11-30T10:00:00.000Z",
+  );
+  assert.equal(
+    nextScheduleOccurrence({ ...schedule, repeatDays: [2] }, after)?.toISOString(),
+    "2026-12-01T10:00:00.000Z",
+  );
+});
+
+test("a restart after a weekday occurrence does not schedule a second run that day", () => {
+  const persistedPattern = JSON.parse(JSON.stringify({
+    scheduleType: "weekly",
+    timezone: "UTC",
+    startDate: "2026-11-01",
+    localTime: "10:00",
+    repeatDays: [1, 3],
+    endsOn: null,
+  })) as Parameters<typeof nextScheduleOccurrence>[0];
+  const nextAfterRestart = nextScheduleOccurrence(
+    persistedPattern,
+    new Date("2026-11-30T10:01:00.000Z"),
+  );
+  assert.equal(nextAfterRestart?.toISOString(), "2026-12-02T10:00:00.000Z");
+});
+
+test("a weekly schedule rejects an empty selected-day set", () => {
+  assert.throws(
+    () => nextScheduleOccurrence({
+      scheduleType: "weekly",
+      timezone: "UTC",
+      startDate: "2026-11-01",
+      localTime: "08:15",
+      repeatDays: [],
+      endsOn: null,
+    }, new Date("2026-11-26T12:00:00.000Z")),
+    /اختر يومًا واحدًا على الأقل/,
+  );
 });
 
 test("weekly recurrence respects its end date", () => {

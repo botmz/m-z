@@ -76,6 +76,14 @@ curl --fail --silent --show-error -c "$cookie_jar" \
   -H "Origin: $origin" -H "Content-Type: application/json" \
   -d '{"password":"isolated-test-only-owner-password"}' "$origin/api/mz/auth" >/dev/null
 
+empty_weekday_status="$(curl --silent --show-error --max-time 15 -b "$cookie_jar" \
+  -o "$TEST_ROOT/empty-weekdays.json" -w '%{http_code}' \
+  -X POST -H "Origin: $origin" -H "Content-Type: application/json" \
+  -d '{"title":"Weekday validation test","contentKind":"text","text":"validation only","linkUrl":null,"mediaObjectPath":null,"mediaMimeType":null,"mediaFilename":null,"mediaSize":null,"destinationIds":[-2147483647],"scheduleType":"weekly","timezone":"UTC","startDate":"2026-11-01","localTime":"08:00","repeatDays":[],"endsOn":null}' \
+  "$origin/api/mz/scheduled-messages")"
+test "$empty_weekday_status" = "400"
+grep -Fq "اختر يوماً واحداً على الأقل للتكرار الأسبوعي" "$TEST_ROOT/empty-weekdays.json"
+
 route_source_id="$(sql "INSERT INTO source_channels(name,username,enabled) VALUES ('Routing API source','@routing_api_source',true) RETURNING id")"
 route_destination_id="$(sql "INSERT INTO destination_channels(name,username,enabled) VALUES ('Routing API destination','@routing_api_destination',true) RETURNING id")"
 unrelated_source_id="$(sql "INSERT INTO source_channels(name,username,enabled) VALUES ('Unrelated routing source','@unrelated_routing_source',true) RETURNING id")"
@@ -104,6 +112,7 @@ grep -Fq "إحدى قنوات الوجهة المحددة غير موجودة" "
 ! grep -Fq "isolated-test-only-session-secret-at-least-32-characters" "$TEST_ROOT/api.log"
 ! grep -Fq "isolated-test-only-owner-password" "$TEST_ROOT/api.log"
 echo "PASS: routing API saves with scheduled-worker lock held, preserves unrelated routes, and logs a safe actionable error."
+echo "PASS: API rejects weekly schedules with no selected weekday."
 
 upload_file="$TEST_ROOT/upload.png"
 printf 'authenticated-upload-test' >"$upload_file"
@@ -126,7 +135,8 @@ cmp -s "$upload_file" "$TEST_ROOT/preview.png"
 echo "PASS: authenticated media upload, schedule attachment, and protected preview use MEDIA_DIR."
 
 destination_id="$(sql "INSERT INTO destination_channels(name,username,enabled) VALUES ('Restart test','@scheduled_restart_test',true) RETURNING id")"
-schedule_id="$(sql "INSERT INTO scheduled_messages(owner_id,destination_id,title,content_kind,text,status,scheduled_at,time_zone,schedule_type,start_date,local_time) VALUES (1,$destination_id,'Restart recovery test','photo','restart fixture','scheduled',now()-interval '1 minute','UTC','once',CURRENT_DATE,'00:00') RETURNING id")"
+weekday="$(sql 'SELECT extract(dow from now())::int')"
+schedule_id="$(sql "INSERT INTO scheduled_messages(owner_id,destination_id,title,content_kind,text,status,scheduled_at,time_zone,schedule_type,start_date,local_time,repeat_days) VALUES (1,$destination_id,'Restart recovery test','photo','restart fixture','scheduled',now()-interval '1 minute','UTC','weekly',CURRENT_DATE,'00:00',ARRAY[$weekday]) RETURNING id")"
 sql "INSERT INTO scheduled_message_targets(schedule_id,destination_id,destination_key,destination_name) VALUES ($schedule_id,$destination_id,'@scheduled_restart_test','Restart test')" >/dev/null
 media_name="00000000-0000-4000-8000-000000000001.png"
 mkdir -p "$TEST_ROOT/media/scheduled"
@@ -141,6 +151,10 @@ for attempt in $(seq 1 30); do
 done
 test "$delivery_status" = "retrying"
 test "$(sql "SELECT count(*) FROM scheduled_message_deliveries WHERE schedule_id=$schedule_id")" = "1"
+test "$(sql "SELECT repeat_days::text FROM scheduled_messages WHERE id=$schedule_id")" = "{$weekday}"
+test "$(sql "SELECT schedule_type FROM scheduled_messages WHERE id=$schedule_id")" = "weekly"
+next_weekly_run="$(sql "SELECT scheduled_at::text FROM scheduled_messages WHERE id=$schedule_id")"
+test "$(sql "SELECT scheduled_at>now() FROM scheduled_messages WHERE id=$schedule_id")" = "t"
 
 stop_api
 start_api
@@ -149,8 +163,10 @@ test "$(sql 'SELECT password_hash FROM admin_settings WHERE id=1')" = "$original
 sleep 2
 test "$(sql "SELECT count(*) FROM scheduled_message_deliveries WHERE schedule_id=$schedule_id")" = "1"
 test "$(sql "SELECT status FROM scheduled_message_deliveries WHERE schedule_id=$schedule_id")" = "retrying"
+test "$(sql "SELECT repeat_days::text FROM scheduled_messages WHERE id=$schedule_id")" = "{$weekday}"
+test "$(sql "SELECT scheduled_at::text FROM scheduled_messages WHERE id=$schedule_id")" = "$next_weekly_run"
 test -s "$TEST_ROOT/media/scheduled/$media_name"
-echo "PASS: due schedule, pending delivery, and local media survive a server restart without duplicate queue rows."
+echo "PASS: selected weekly days and next run survive a server restart without duplicate queue rows."
 echo "PASS: repeat startup keeps the existing admin and migration history."
 
 # Simulate an existing database initialized by manual SQL without a Drizzle journal.
