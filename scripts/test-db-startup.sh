@@ -75,6 +75,20 @@ cookie_jar="$TEST_ROOT/cookies.txt"
 curl --fail --silent --show-error -c "$cookie_jar" \
   -H "Origin: $origin" -H "Content-Type: application/json" \
   -d '{"password":"isolated-test-only-owner-password"}' "$origin/api/mz/auth" >/dev/null
+
+route_source_id="$(sql "INSERT INTO source_channels(name,username,enabled) VALUES ('Routing API source','@routing_api_source',true) RETURNING id")"
+route_destination_id="$(sql "INSERT INTO destination_channels(name,username,enabled) VALUES ('Routing API destination','@routing_api_destination',true) RETURNING id")"
+unrelated_source_id="$(sql "INSERT INTO source_channels(name,username,enabled) VALUES ('Unrelated routing source','@unrelated_routing_source',true) RETURNING id")"
+unrelated_destination_id="$(sql "INSERT INTO destination_channels(name,username,enabled) VALUES ('Unrelated routing destination','@unrelated_routing_destination',true) RETURNING id")"
+sql "INSERT INTO routing_rules(source_id,destination_id) VALUES ($unrelated_source_id,$unrelated_destination_id)" >/dev/null
+curl --fail --silent --show-error --max-time 15 -b "$cookie_jar" \
+  -X PUT -H "Origin: $origin" -H "Content-Type: application/json" \
+  -d "{\"destinationIds\":[-$route_destination_id]}" \
+  "$origin/api/mz/channels/$route_source_id/routing" >/dev/null
+test "$(sql "SELECT destination_id FROM routing_rules WHERE source_id=$route_source_id")" = "$route_destination_id"
+test "$(sql "SELECT destination_id FROM routing_rules WHERE source_id=$unrelated_source_id")" = "$unrelated_destination_id"
+echo "PASS: authenticated source-routing API saves while workers are active without changing another source's route."
+
 upload_file="$TEST_ROOT/upload.png"
 printf 'authenticated-upload-test' >"$upload_file"
 upload_size="$(wc -c <"$upload_file" | tr -d ' ')"

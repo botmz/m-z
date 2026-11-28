@@ -1,6 +1,11 @@
 import { pool } from "./store";
 import { normalizeRouteContentSettings, type RouteContentSettings } from "./route-content";
 
+// Keep route mutations separate from worker leadership locks:
+// delivery worker=(128006,1), scheduled worker=(128006,2), routing mutations=(128006,3).
+const ROUTING_LOCK_NAMESPACE = 128006;
+const ROUTING_LOCK_KEY = 3;
+
 type SourceRouteSettings = { destinationId: number; contentSettings: RouteContentSettings };
 type FullRouteSettings = {
   sourceId: number;
@@ -32,7 +37,7 @@ export async function replaceAllRouting(
   const client = suppliedClient ?? await pool.connect();
   try {
     await client.query("BEGIN");
-    await client.query("SELECT pg_advisory_xact_lock(128006,2)");
+    await client.query("SELECT pg_advisory_xact_lock($1,$2)", [ROUTING_LOCK_NAMESPACE, ROUTING_LOCK_KEY]);
     const existing = await client.query("SELECT source_id,destination_id,hide_source_link,content_settings FROM routing_rules");
     const existingByRoute = new Map(existing.rows.map((row) => [`${row.source_id}:${-row.destination_id}`, row]));
     const prepared: Array<{
@@ -117,7 +122,7 @@ export async function replaceSourceRouting(
   try {
     await client.query("BEGIN");
     // Coordinate with full routing saves while limiting this update to one source.
-    await client.query("SELECT pg_advisory_xact_lock(128006,2)");
+    await client.query("SELECT pg_advisory_xact_lock($1,$2)", [ROUTING_LOCK_NAMESPACE, ROUTING_LOCK_KEY]);
 
     const source = await client.query("SELECT id,config FROM source_channels WHERE id=$1 FOR UPDATE", [sourceId]);
     if (!source.rows.length) throw routingError("قناة المصدر المحددة غير موجودة", 404);
