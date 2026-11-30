@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Redirect } from 'wouter';
+import { Link, Redirect } from 'wouter';
 import { useQueryClient } from '@tanstack/react-query';
 import { Eye, EyeOff, KeyRound, Moon, ShieldCheck, Sun } from 'lucide-react';
 import { getGetAuthQueryKey, useGetAuth, useLogin } from '@workspace/api-client-react';
@@ -50,6 +50,9 @@ export default function LoginPage() {
           <Logo size={52} />
           <h1 className="mt-6 text-3xl font-extrabold">تسجيل الدخول</h1>
           <p className="mt-2 text-sm text-muted-foreground">وحدة التشغيل الخاصة بمالك MZ Telegram Bots. أدخل كلمة المرور للمتابعة.</p>
+          <Link href="/guide" className="mt-3 inline-flex text-sm font-semibold text-gold underline underline-offset-4" data-testid="link-public-guide">
+            دليل الإعداد والتشغيل
+          </Link>
 
           {auth.isError ? (
             <div className="mt-6"><ErrorBox error={auth.error} onRetry={() => auth.refetch()} /></div>

@@ -19,6 +19,7 @@ import SettingsPage from '@/pages/settings';
 import PreviewPage from '@/pages/preview';
 import ServicesPage from '@/pages/services';
 import ScheduledPage from '@/pages/scheduled';
+import GuidePage from '@/pages/guide';
 import { Redirect, Route, Switch, useLocation, Router as WouterRouter } from 'wouter';
 
 const isUnauthorized = (e: unknown) => (e as { status?: number } | null)?.status === 401;
@@ -78,6 +79,7 @@ function Router() {
   return (
     <ErrorBoundary resetKey={location}>
       <Switch>
+        <Route path="/guide" component={GuidePage} />
         <Route path="/login" component={LoginPage} />
         <Route path="/" component={DashRoute} />
         <Route path="/sources" component={SourcesRoute} />
