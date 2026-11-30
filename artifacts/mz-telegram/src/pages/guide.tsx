@@ -1,5 +1,5 @@
 import { Link } from 'wouter';
-import { ArrowLeft, BookOpen } from 'lucide-react';
+import { ArrowLeft, BookOpen, Download, X } from 'lucide-react';
 import { Logo } from '@/components/mz-ui';
 import guideMarkdown from '../../docs/README-ar.md?raw';
 
@@ -121,6 +121,16 @@ function GuideContent() {
 }
 
 export default function GuidePage() {
+  const downloadGuide = () => {
+    const file = new Blob([guideMarkdown], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(file);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'MZ-Telegram-Bots-Guide-ar.md';
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
   return (
     <main dir="rtl" className="min-h-[100dvh] bg-background px-4 py-6 text-foreground sm:py-10">
       <div className="mx-auto max-w-4xl">
@@ -132,10 +142,21 @@ export default function GuidePage() {
               <p className="text-xs text-muted-foreground">دليل الإعداد والتشغيل</p>
             </div>
           </div>
-          <Link href="/login" className="inline-flex items-center gap-2 rounded-md border border-border px-3 py-2 text-sm font-semibold hover:border-gold/60 hover:text-gold">
-            <ArrowLeft className="size-4" />
-            تسجيل الدخول
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={downloadGuide}
+              className="inline-flex items-center gap-2 rounded-md border border-border px-3 py-2 text-sm font-semibold hover:border-gold/60 hover:text-gold"
+              data-testid="button-download-guide"
+            >
+              <Download className="size-4" />
+              تنزيل الدليل
+            </button>
+            <Link href="/login" className="inline-flex items-center gap-2 rounded-md border border-border px-3 py-2 text-sm font-semibold hover:border-gold/60 hover:text-gold" data-testid="link-close-guide">
+              <X className="size-4" />
+              إغلاق الدليل
+            </Link>
+          </div>
         </header>
 
         <article className="rounded-lg border border-card-border bg-card p-5 shadow-sm sm:p-8">
