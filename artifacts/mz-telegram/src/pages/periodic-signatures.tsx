@@ -8,7 +8,7 @@ import {
   type PeriodicSignatureSetting,
   type PeriodicSignatureSettingInput,
 } from '@workspace/api-client-react';
-import { AlertCircle, Check, ImagePlus, Info, Link2, LoaderCircle, MessageSquareText, Trash2, Upload } from 'lucide-react';
+import { AlertCircle, Check, ChevronDown, ImagePlus, Info, Link2, LoaderCircle, MessageSquareText, Trash2, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
@@ -68,6 +68,7 @@ function DestinationCard({
   onUpload,
   onRemovePhoto,
   uploading,
+  saving,
 }: {
   row: PeriodicSignatureSetting;
   previewUrl?: string;
@@ -75,6 +76,7 @@ function DestinationCard({
   onUpload: (id: number, file: File) => void;
   onRemovePhoto: (id: number) => void;
   uploading: boolean;
+  saving: boolean;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const hasPhoto = Boolean(row.photoObjectPath);
@@ -100,6 +102,7 @@ function DestinationCard({
           <Switch
             checked={row.enabled}
             onCheckedChange={(enabled) => onChange(row.destinationId, { enabled })}
+            disabled={saving}
             aria-label={`تفعيل الإرسال الدوري لـ ${row.destinationName}`}
             data-testid={`switch-periodic-enabled-${row.destinationId}`}
           />
@@ -120,6 +123,7 @@ function DestinationCard({
                 step={1}
                 value={Number.isFinite(row.countEvery) ? row.countEvery : ''}
                 onChange={(event) => onChange(row.destinationId, { countEvery: event.target.value === '' ? Number.NaN : Number(event.target.value) })}
+                disabled={saving}
                 data-testid={`input-count-every-${row.destinationId}`}
               />
               <span className="shrink-0 text-sm text-muted-foreground">رسائل ناجحة</span>
@@ -133,6 +137,7 @@ function DestinationCard({
               rows={4}
               placeholder="اكتب الرسالة الدورية لهذه الوجهة"
               onChange={(event) => onChange(row.destinationId, { text: event.target.value })}
+              disabled={saving}
               data-testid={`textarea-periodic-text-${row.destinationId}`}
             />
             <div className="mt-1 text-end text-xs text-muted-foreground" data-testid={`text-caption-count-${row.destinationId}`}>
@@ -151,6 +156,7 @@ function DestinationCard({
                 placeholder="https://example.com"
                 maxLength={2048}
                 onChange={(event) => onChange(row.destinationId, { linkUrl: event.target.value || null })}
+                disabled={saving}
                 data-testid={`input-periodic-link-${row.destinationId}`}
               />
             </div>
@@ -170,6 +176,7 @@ function DestinationCard({
                 size="sm"
                 className="text-destructive hover:text-destructive"
                 onClick={() => onRemovePhoto(row.destinationId)}
+                disabled={saving}
                 data-testid={`button-remove-periodic-photo-${row.destinationId}`}
               >
                 <Trash2 className="ms-1 size-4" /> إزالة
@@ -202,6 +209,7 @@ function DestinationCard({
             type="file"
             accept={IMAGE_TYPES.join(',')}
             className="sr-only"
+            disabled={saving || uploading}
             onChange={(event) => {
               const file = event.target.files?.[0];
               if (file) onUpload(row.destinationId, file);
@@ -213,7 +221,7 @@ function DestinationCard({
             type="button"
             variant="outline"
             className="w-full"
-            disabled={uploading}
+            disabled={saving || uploading}
             onClick={() => fileRef.current?.click()}
             data-testid={`button-upload-periodic-photo-${row.destinationId}`}
           >
@@ -245,6 +253,8 @@ export default function PeriodicSignaturesPage() {
   const uploadMutation = useCreateScheduledMediaUpload();
   const [rows, setRows] = useState<PeriodicSignatureSetting[]>([]);
   const [initialized, setInitialized] = useState(false);
+  const [selectedDestinationId, setSelectedDestinationId] = useState<number | null>(null);
+  const [dirtyDestinationIds, setDirtyDestinationIds] = useState<Set<number>>(() => new Set());
   const [uploadingId, setUploadingId] = useState<number | null>(null);
   const [pageError, setPageError] = useState('');
   const [saveMessage, setSaveMessage] = useState('');
@@ -258,7 +268,14 @@ export default function PeriodicSignaturesPage() {
 
   useEffect(() => {
     if (query.data && editVersionRef.current === hydrateVersionRef.current) {
-      setRows(query.data.map((row) => ({ ...row })));
+      const freshRows = query.data.map((row) => ({ ...row }));
+      setRows(freshRows);
+      setSelectedDestinationId((current) =>
+        current !== null && freshRows.some((row) => row.destinationId === current)
+          ? current
+          : freshRows[0]?.destinationId ?? null,
+      );
+      setDirtyDestinationIds(new Set());
       setInitialized(true);
     }
   }, [query.data, query.dataUpdatedAt]);
@@ -271,6 +288,7 @@ export default function PeriodicSignaturesPage() {
   const updateRow = (id: number, patch: Partial<PeriodicSignatureSetting>) => {
     editVersionRef.current += 1;
     setRows((current) => current.map((row) => row.destinationId === id ? { ...row, ...patch } : row));
+    setDirtyDestinationIds((current) => new Set(current).add(id));
     setSaveMessage('');
     setPageError('');
   };
@@ -339,12 +357,17 @@ export default function PeriodicSignaturesPage() {
   const save = async () => {
     setPageError('');
     setSaveMessage('');
-    const invalid = validate(rows);
+    const changedRows = rows.filter((row) => dirtyDestinationIds.has(row.destinationId));
+    if (changedRows.length === 0) {
+      setSaveMessage('لا توجد تغييرات لحفظها.');
+      return;
+    }
+    const invalid = validate(changedRows);
     if (invalid) {
       setPageError(invalid);
       return;
     }
-    const settings: PeriodicSignatureSettingInput[] = rows.map((row) => ({
+    const settings: PeriodicSignatureSettingInput[] = changedRows.map((row) => ({
       destinationId: row.destinationId,
       enabled: row.enabled,
       countEvery: row.countEvery,
@@ -356,9 +379,15 @@ export default function PeriodicSignaturesPage() {
       linkUrl: row.linkUrl?.trim() || null,
     }));
     const submittedVersion = editVersionRef.current;
+    const submittedDestinationIds = new Set(dirtyDestinationIds);
     try {
       await saveMutation.mutateAsync({ data: { settings } });
       hydrateVersionRef.current = submittedVersion;
+      setDirtyDestinationIds((current) => {
+        const next = new Set(current);
+        submittedDestinationIds.forEach((id) => next.delete(id));
+        return next;
+      });
       rowsRef.current.forEach((row) => {
         const submitted = settings.find((setting) => setting.destinationId === row.destinationId);
         if (submitted?.photoObjectPath === row.photoObjectPath && submitted?.photoObjectPath) {
@@ -366,13 +395,14 @@ export default function PeriodicSignaturesPage() {
         }
       });
       await queryClient.invalidateQueries({ queryKey: getGetPeriodicSignatureSettingsQueryKey() });
-      setSaveMessage('حُفظت إعدادات التوقيع الدوري لكل الوجهات.');
+      setSaveMessage('حُفظت التغييرات على الوجهات المحددة.');
     } catch (error) {
       setPageError(errorMessage(error));
     }
   };
 
   const pending = saveMutation.isPending || uploadingId !== null;
+  const selectedRow = rows.find((row) => row.destinationId === selectedDestinationId);
   return (
     <div dir="rtl">
       <PageHeader
@@ -420,24 +450,55 @@ export default function PeriodicSignaturesPage() {
         <>
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-muted-foreground" data-testid="text-periodic-destination-count">
-              {rows.length} وجهة محفوظة · تُحفظ التعديلات لجميع الوجهات معاً
+              {rows.length} وجهة محفوظة · إعداد كل وجهة مستقل
             </p>
             <Button
               type="button"
               onClick={save}
-              disabled={pending || saveMutation.isPending}
+              disabled={pending || saveMutation.isPending || dirtyDestinationIds.size === 0}
               data-testid="button-save-periodic-signatures"
             >
               {saveMutation.isPending ? <LoaderCircle className="ms-2 size-4 animate-spin" /> : <Check className="ms-2 size-4" />}
-              {saveMutation.isPending ? 'جارٍ الحفظ...' : 'حفظ جميع الإعدادات'}
+              {saveMutation.isPending ? 'جارٍ الحفظ...' : 'حفظ التغييرات'}
             </Button>
           </div>
-          <div className="space-y-5">
-            {rows.map((row) => (
+          <div className="mb-5 rounded-xl border border-border bg-card p-4">
+            <label className="block max-w-xl space-y-2">
+              <span className="text-sm font-semibold">اختر الوجهة لإدارة توقيعها الدوري</span>
+              <div className="relative">
+                <select
+                  value={selectedDestinationId === null ? '' : String(selectedDestinationId)}
+                  onChange={(event) => {
+                    setSelectedDestinationId(Number(event.target.value));
+                    setPageError('');
+                    setSaveMessage('');
+                    setUploadMessage('');
+                  }}
+                  disabled={pending}
+                  aria-label="اختيار وجهة التوقيع الدوري"
+                  data-testid="select-periodic-destination"
+                  className="h-9 w-full appearance-none rounded-md border border-input bg-background px-3 py-2 pe-9 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {rows.map((row) => (
+                    <option key={row.destinationId} value={String(row.destinationId)}>
+                      {row.destinationName} · {row.destinationUsername}
+                      {dirtyDestinationIds.has(row.destinationId) ? ' · تعديل غير محفوظ' : ''}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+              </div>
+            </label>
+            <p className="mt-2 text-xs text-muted-foreground">
+              تبقى تعديلات كل وجهة مستقلة. يمكنك التبديل بينها ثم حفظ جميع التغييرات معاً.
+            </p>
+          </div>
+          {selectedRow && (
+            <div className="space-y-5">
               <DestinationCard
-                key={row.destinationId}
-                row={row}
-                previewUrl={previewUrls[row.destinationId]}
+                key={selectedRow.destinationId}
+                row={selectedRow}
+                previewUrl={previewUrls[selectedRow.destinationId]}
                 onChange={updateRow}
                 onUpload={handleUpload}
                 onRemovePhoto={(id) => {
@@ -445,19 +506,20 @@ export default function PeriodicSignaturesPage() {
                   replacePreviewUrl(id, null);
                   setUploadMessage('');
                 }}
-                uploading={uploadingId === row.destinationId}
+                uploading={uploadingId === selectedRow.destinationId}
+                saving={saveMutation.isPending}
               />
-            ))}
-          </div>
+            </div>
+          )}
           <div className="mt-6 flex justify-end">
             <Button
               type="button"
               size="lg"
               onClick={save}
-              disabled={pending || saveMutation.isPending}
+              disabled={pending || saveMutation.isPending || dirtyDestinationIds.size === 0}
               data-testid="button-save-periodic-signatures-bottom"
             >
-              {saveMutation.isPending ? 'جارٍ الحفظ...' : 'حفظ جميع الإعدادات'}
+              {saveMutation.isPending ? 'جارٍ الحفظ...' : 'حفظ التغييرات'}
             </Button>
           </div>
         </>
