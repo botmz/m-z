@@ -97,16 +97,12 @@ function DestinationCard({
             <p className="truncate text-sm text-muted-foreground" dir="ltr" data-testid={`text-destination-username-${row.destinationId}`}>{row.destinationUsername}</p>
           </div>
         </div>
-        <label className="flex cursor-pointer items-center gap-3 rounded-lg border border-border bg-background px-3 py-2 text-sm font-semibold">
-          <span>{row.enabled ? 'الإرسال الدوري مفعّل' : 'الإرسال الدوري متوقف'}</span>
-          <Switch
-            checked={row.enabled}
-            onCheckedChange={(enabled) => onChange(row.destinationId, { enabled })}
-            disabled={saving}
-            aria-label={`تفعيل الإرسال الدوري لـ ${row.destinationName}`}
-            data-testid={`switch-periodic-enabled-${row.destinationId}`}
-          />
-        </label>
+        <span
+          className="rounded-full border border-border bg-background px-3 py-1 text-xs font-semibold text-muted-foreground"
+          data-testid={`status-periodic-enabled-${row.destinationId}`}
+        >
+          {row.enabled ? 'الإرسال الدوري مفعّل' : 'الإرسال الدوري متوقف'}
+        </span>
       </div>
 
       <div className="grid gap-6 p-5 lg:grid-cols-[minmax(0,1fr)_minmax(260px,0.8fr)]">
@@ -407,7 +403,7 @@ export default function PeriodicSignaturesPage() {
     <div dir="rtl">
       <PageHeader
         title="التوقيع الدوري"
-        desc="رسالة مستقلة لكل وجهة بعد عدد تختاره من عمليات التسليم الناجحة."
+        desc="اختر عدة وجهات لاستقبال التوقيع، واضبط محتوى كل وجهة بشكل مستقل."
       />
 
       <div className="mb-6 flex gap-3 rounded-xl border border-primary/20 bg-primary/5 p-4 text-sm" data-testid="notice-periodic-signature-counter">
@@ -462,9 +458,43 @@ export default function PeriodicSignaturesPage() {
               {saveMutation.isPending ? 'جارٍ الحفظ...' : 'حفظ التغييرات'}
             </Button>
           </div>
+          <section className="mb-5 rounded-xl border border-border bg-card p-4" aria-labelledby="periodic-recipients-title">
+            <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+              <div>
+                <h2 id="periodic-recipients-title" className="font-bold">وجهات استقبال التوقيع الدوري</h2>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  فعّل أكثر من وجهة. تبقى الرسالة والعدد والصورة والرابط مستقلّة لكل قناة.
+                </p>
+              </div>
+              <span className="text-xs text-muted-foreground" data-testid="text-periodic-enabled-count">
+                مفعّل على {rows.filter((row) => row.enabled).length} من {rows.length} وجهات
+              </span>
+            </div>
+            <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+              {rows.map((row) => (
+                <label
+                  key={row.destinationId}
+                  className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-border bg-background px-3 py-2.5"
+                  data-testid={`recipient-periodic-signature-${row.destinationId}`}
+                >
+                  <span className="min-w-0">
+                    <span className="block truncate text-sm font-semibold">{row.destinationName}</span>
+                    <span className="block truncate text-xs text-muted-foreground" dir="ltr">{row.destinationUsername}</span>
+                  </span>
+                  <Switch
+                    checked={row.enabled}
+                    onCheckedChange={(enabled) => updateRow(row.destinationId, { enabled })}
+                    disabled={pending || saveMutation.isPending}
+                    aria-label={`${row.enabled ? 'إيقاف' : 'تفعيل'} التوقيع الدوري لـ ${row.destinationName}`}
+                    data-testid={`switch-periodic-recipient-${row.destinationId}`}
+                  />
+                </label>
+              ))}
+            </div>
+          </section>
           <div className="mb-5 rounded-xl border border-border bg-card p-4">
             <label className="block max-w-xl space-y-2">
-              <span className="text-sm font-semibold">اختر الوجهة لإدارة توقيعها الدوري</span>
+              <span className="text-sm font-semibold">اختر وجهة لتعديل إعداداتها</span>
               <div className="relative">
                 <select
                   value={selectedDestinationId === null ? '' : String(selectedDestinationId)}
@@ -490,7 +520,7 @@ export default function PeriodicSignaturesPage() {
               </div>
             </label>
             <p className="mt-2 text-xs text-muted-foreground">
-              تبقى تعديلات كل وجهة مستقلة. يمكنك التبديل بينها ثم حفظ جميع التغييرات معاً.
+              اختر القناة هنا لتعديل محتواها؛ التفعيل أو الإيقاف يتم من قائمة الوجهات أعلاه.
             </p>
           </div>
           {selectedRow && (
