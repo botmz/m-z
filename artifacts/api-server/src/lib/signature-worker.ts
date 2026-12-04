@@ -3,6 +3,7 @@ import { audit, pool, safeError, settings } from "./store";
 import { AmbiguousSendError, botApi, TelegramApiError } from "./telegram-bot";
 import { logger } from "./logger";
 import { normalizeRouteContentSettings } from "./route-content";
+import { downloadScheduledMedia } from "./scheduled-storage";
 
 const SIGNATURE_INTERVAL = 5;
 
@@ -12,11 +13,15 @@ export async function recordCompletedDeliverySignature(
   deliveryId: number,
 ) {
   const { rows } = await client.query(
-    `SELECT d.config AS destination_config,r.content_settings
+    `SELECT d.config AS destination_config,r.content_settings,
+      ps.destination_id AS periodic_destination_id,ps.enabled AS periodic_enabled,
+      ps.count_every,ps.text AS periodic_text,ps.photo_object_path,ps.photo_mime_type,
+      ps.photo_filename,ps.photo_size,ps.link_url
      FROM destination_channels d
      JOIN message_deliveries md ON md.destination_id=d.id AND md.id=$2
      JOIN messages m ON m.id=md.message_id
      JOIN routing_rules r ON r.destination_id=d.id AND r.source_id=m.source_id
+     LEFT JOIN destination_periodic_signatures ps ON ps.destination_id=d.id
      WHERE d.id=$1 LIMIT 1`,
     [destinationId, deliveryId],
   );
@@ -26,11 +31,39 @@ export async function recordCompletedDeliverySignature(
   const destinationConfig = route.destination_config && typeof route.destination_config === "object"
     ? route.destination_config as Record<string, unknown>
     : {};
-  const signatureText = typeof destinationConfig.suffix === "string" ? destinationConfig.suffix : "";
-  const signatureEnabled = typeof destinationConfig.signatureEnabled === "boolean"
-    ? destinationConfig.signatureEnabled
-    : Boolean(signatureText);
-  if (!signatureEnabled || !signatureText || !normalizeRouteContentSettings(route.content_settings).showSignature) return;
+  const hasPeriodicSettings = route.periodic_destination_id !== null && route.periodic_destination_id !== undefined;
+  let signatureText: string;
+  let countEvery: number;
+  let photoObjectPath: string | null;
+  let photoMimeType: string | null;
+  let photoFilename: string | null;
+  let photoSize: number | null;
+  let linkUrl: string | null;
+  if (hasPeriodicSettings) {
+    if (!route.periodic_enabled) return;
+    signatureText = typeof route.periodic_text === "string" ? route.periodic_text : "";
+    countEvery = Number(route.count_every);
+    photoObjectPath = typeof route.photo_object_path === "string" ? route.photo_object_path : null;
+    photoMimeType = typeof route.photo_mime_type === "string" ? route.photo_mime_type : null;
+    photoFilename = typeof route.photo_filename === "string" ? route.photo_filename : null;
+    photoSize = route.photo_size === null ? null : Number(route.photo_size);
+    linkUrl = typeof route.link_url === "string" ? route.link_url : null;
+  } else {
+    // Preserve the previous behavior until the owner explicitly saves a
+    // destination in the new periodic-signature controls.
+    signatureText = typeof destinationConfig.suffix === "string" ? destinationConfig.suffix : "";
+    const signatureEnabled = typeof destinationConfig.signatureEnabled === "boolean"
+      ? destinationConfig.signatureEnabled
+      : Boolean(signatureText);
+    if (!signatureEnabled || !signatureText || !normalizeRouteContentSettings(route.content_settings).showSignature) return;
+    countEvery = SIGNATURE_INTERVAL;
+    photoObjectPath = null;
+    photoMimeType = null;
+    photoFilename = null;
+    photoSize = null;
+    linkUrl = null;
+  }
+  if (!Number.isInteger(countEvery) || countEvery < 1 || (!signatureText && !photoObjectPath && !linkUrl)) return;
 
   await client.query(
     `INSERT INTO destination_signature_state(destination_id) VALUES($1)
@@ -43,7 +76,7 @@ export async function recordCompletedDeliverySignature(
     [destinationId],
   );
   const nextCount = Number(state.rows[0].messages_since_last_signature) + 1;
-  if (nextCount < SIGNATURE_INTERVAL) {
+  if (nextCount < countEvery) {
     await client.query(
       `UPDATE destination_signature_state
        SET messages_since_last_signature=$2,updated_at=now() WHERE destination_id=$1`,
@@ -58,9 +91,12 @@ export async function recordCompletedDeliverySignature(
     [destinationId],
   );
   await client.query(
-    `INSERT INTO destination_signature_outbox(destination_id,trigger_delivery_id,text)
-     VALUES($1,$2,$3) ON CONFLICT(trigger_delivery_id) DO NOTHING`,
-    [destinationId, deliveryId, signatureText],
+    `INSERT INTO destination_signature_outbox(
+      destination_id,trigger_delivery_id,text,photo_object_path,photo_mime_type,
+      photo_filename,photo_size,link_url
+    ) VALUES($1,$2,$3,$4,$5,$6,$7,$8)
+    ON CONFLICT(trigger_delivery_id) DO NOTHING`,
+    [destinationId, deliveryId, signatureText, photoObjectPath, photoMimeType, photoFilename, photoSize, linkUrl],
   );
 }
 
@@ -77,7 +113,11 @@ export async function recoverInterruptedSignatures() {
 
 export async function processPendingSignature({
   api = botApi,
-}: { api?: typeof botApi } = {}): Promise<boolean> {
+  downloadMedia = downloadScheduledMedia,
+}: {
+  api?: typeof botApi;
+  downloadMedia?: typeof downloadScheduledMedia;
+} = {}): Promise<boolean> {
   const { rows } = await pool.query(
     `UPDATE destination_signature_outbox o
      SET status='sending',attempts=o.attempts+1,error=NULL,updated_at=now()
@@ -90,7 +130,8 @@ export async function processPendingSignature({
        FOR UPDATE OF candidate SKIP LOCKED LIMIT 1
      )
      AND o.status IN ('pending','retrying')
-     RETURNING o.id,o.destination_id,o.text,o.attempts`,
+     RETURNING o.id,o.destination_id,o.text,o.photo_object_path,o.photo_mime_type,
+       o.photo_filename,o.photo_size,o.link_url,o.attempts`,
   );
   const event = rows[0];
   if (!event) return false;
@@ -107,11 +148,37 @@ export async function processPendingSignature({
       );
       return true;
     }
-    const response = await api("sendMessage", {
-      chat_id: destination.rows[0].username,
-      text: event.text,
-      link_preview_options: { is_disabled: true },
-    });
+    let response: { message_id: number };
+    if (event.photo_object_path) {
+      if (!event.photo_mime_type || !event.photo_filename || !event.photo_size) {
+        throw new TelegramApiError("بيانات صورة التوقيع غير مكتملة", 400);
+      }
+      const image = await downloadMedia(
+        event.photo_object_path,
+        event.photo_mime_type,
+        Number(event.photo_size),
+      );
+      const form = new FormData();
+      form.set("chat_id", destination.rows[0].username);
+      form.set("photo", new Blob([new Uint8Array(image)], { type: event.photo_mime_type }), event.photo_filename);
+      if (event.text) form.set("caption", event.text);
+      if (event.link_url) {
+        form.set("reply_markup", JSON.stringify({
+          inline_keyboard: [[{ text: "فتح الرابط", url: event.link_url }]],
+        }));
+      }
+      response = await api("sendPhoto", form);
+    } else {
+      const text = event.text || (event.link_url ? "افتح الرابط المرفق" : "");
+      response = await api("sendMessage", {
+        chat_id: destination.rows[0].username,
+        text,
+        link_preview_options: { is_disabled: true },
+        ...(event.link_url ? {
+          reply_markup: { inline_keyboard: [[{ text: "فتح الرابط", url: event.link_url }]] },
+        } : {}),
+      });
+    }
     await pool.query(
       `UPDATE destination_signature_outbox
        SET status='sent',telegram_message_id=$2,error=NULL,updated_at=now() WHERE id=$1`,

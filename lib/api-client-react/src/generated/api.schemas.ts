@@ -170,6 +170,93 @@ export interface RouteSettingsInput {
   contentSettings: RouteContentSettings;
 }
 
+export interface PeriodicSignatureSetting {
+  /** @minimum 1 */
+  destinationId: number;
+  destinationName: string;
+  destinationUsername: string;
+  enabled: boolean;
+  /**
+     * @minimum 1
+     * @maximum 10000
+     */
+  countEvery: number;
+  /** @maxLength 1024 */
+  text: string;
+  /**
+     * @maxLength 500
+     * @nullable
+     */
+  photoObjectPath: string | null;
+  /**
+     * @nullable
+     * @pattern ^image/(jpeg|png|webp)$
+     */
+  photoMimeType: string | null;
+  /**
+     * @maxLength 255
+     * @nullable
+     */
+  photoFilename: string | null;
+  /**
+     * @minimum 1
+     * @maximum 10000000
+     * @nullable
+     */
+  photoSize: number | null;
+  /**
+     * @maxLength 2048
+     * @nullable
+     */
+  linkUrl: string | null;
+  /** @minimum 0 */
+  messagesSinceLastSignature: number;
+}
+
+export interface PeriodicSignatureSettingInput {
+  /** @minimum 1 */
+  destinationId: number;
+  enabled: boolean;
+  /**
+     * @minimum 1
+     * @maximum 10000
+     */
+  countEvery: number;
+  /** @maxLength 1024 */
+  text: string;
+  /**
+     * @maxLength 500
+     * @nullable
+     */
+  photoObjectPath: string | null;
+  /**
+     * @nullable
+     * @pattern ^image/(jpeg|png|webp)$
+     */
+  photoMimeType: string | null;
+  /**
+     * @maxLength 255
+     * @nullable
+     */
+  photoFilename: string | null;
+  /**
+     * @minimum 1
+     * @maximum 10000000
+     * @nullable
+     */
+  photoSize: number | null;
+  /**
+     * @maxLength 2048
+     * @nullable
+     */
+  linkUrl: string | null;
+}
+
+export interface PeriodicSignatureSettingsInput {
+  /** @maxItems 100 */
+  settings: PeriodicSignatureSettingInput[];
+}
+
 export interface RoutingInput {
   rules: RoutingRuleInput[];
 }

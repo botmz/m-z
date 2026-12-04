@@ -33,6 +33,8 @@ import type {
   MessageRecord,
   PasswordChange,
   PasswordInput,
+  PeriodicSignatureSetting,
+  PeriodicSignatureSettingsInput,
   PreviewInput,
   PreviewResult,
   QrState,
@@ -1145,6 +1147,230 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
       > => {
       return useMutation(getSaveRoutingMutationOptions(options));
     }
+
+export const getGetPeriodicSignatureSettingsUrl = () => {
+
+
+
+
+  return `/api/mz/periodic-signatures`
+}
+
+export const getPeriodicSignatureSettings = async ( options?: Parameters<typeof customFetch>[1]): Promise<PeriodicSignatureSetting[]> => {
+
+  return customFetch<PeriodicSignatureSetting[]>(getGetPeriodicSignatureSettingsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetPeriodicSignatureSettingsQueryKey = () => {
+    return [
+    `/api/mz/periodic-signatures`
+    ] as const;
+    }
+
+
+export const getGetPeriodicSignatureSettingsQueryOptions = <TData = Awaited<ReturnType<typeof getPeriodicSignatureSettings>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPeriodicSignatureSettings>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetPeriodicSignatureSettingsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPeriodicSignatureSettings>>> = ({ signal }) => getPeriodicSignatureSettings({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPeriodicSignatureSettings>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetPeriodicSignatureSettingsQueryResult = NonNullable<Awaited<ReturnType<typeof getPeriodicSignatureSettings>>>
+export type GetPeriodicSignatureSettingsQueryError = ErrorType<unknown>
+
+
+
+export function useGetPeriodicSignatureSettings<TData = Awaited<ReturnType<typeof getPeriodicSignatureSettings>>, TError = ErrorType<unknown>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPeriodicSignatureSettings>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetPeriodicSignatureSettingsQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getUpdatePeriodicSignatureSettingsUrl = () => {
+
+
+
+
+  return `/api/mz/periodic-signatures`
+}
+
+export const updatePeriodicSignatureSettings = async (periodicSignatureSettingsInput: PeriodicSignatureSettingsInput, options?: Parameters<typeof customFetch>[1]): Promise<PeriodicSignatureSetting[]> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<PeriodicSignatureSetting[]>(getUpdatePeriodicSignatureSettingsUrl(),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(periodicSignatureSettingsInput)
+  }
+);}
+
+
+
+
+
+export const getUpdatePeriodicSignatureSettingsMutationKey = () => ['updatePeriodicSignatureSettings'] as const;
+
+export const getUpdatePeriodicSignatureSettingsMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updatePeriodicSignatureSettings>>, TError,UpdatePeriodicSignatureSettingsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updatePeriodicSignatureSettings>>, TError,UpdatePeriodicSignatureSettingsMutationVariables, TContext> => {
+
+const mutationKey = getUpdatePeriodicSignatureSettingsMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updatePeriodicSignatureSettings>>, UpdatePeriodicSignatureSettingsMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  updatePeriodicSignatureSettings(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdatePeriodicSignatureSettingsMutationResult = NonNullable<Awaited<ReturnType<typeof updatePeriodicSignatureSettings>>>
+    export type UpdatePeriodicSignatureSettingsMutationBody = BodyType<PeriodicSignatureSettingsInput>
+    export type UpdatePeriodicSignatureSettingsMutationError = ErrorType<unknown>
+    export type UpdatePeriodicSignatureSettingsMutationVariables = {data: BodyType<PeriodicSignatureSettingsInput>}
+
+    export const useUpdatePeriodicSignatureSettings = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updatePeriodicSignatureSettings>>, TError,UpdatePeriodicSignatureSettingsMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof updatePeriodicSignatureSettings>>,
+        TError,
+        UpdatePeriodicSignatureSettingsMutationVariables,
+        TContext
+      > => {
+      return useMutation(getUpdatePeriodicSignatureSettingsMutationOptions(options));
+    }
+
+export const getGetPeriodicSignatureMediaUrl = (destinationId: number,) => {
+
+
+
+
+  return `/api/mz/periodic-signatures/${destinationId}/media`
+}
+
+export const getPeriodicSignatureMedia = async (destinationId: number, options?: Parameters<typeof customFetch>[1]): Promise<Blob> => {
+
+  return customFetch<Blob>(getGetPeriodicSignatureMediaUrl(destinationId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetPeriodicSignatureMediaQueryKey = (destinationId: number,) => {
+    return [
+    `/api/mz/periodic-signatures/${destinationId}/media`
+    ] as const;
+    }
+
+
+export const getGetPeriodicSignatureMediaQueryOptions = <TData = Awaited<ReturnType<typeof getPeriodicSignatureMedia>>, TError = ErrorType<void>>(destinationId: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPeriodicSignatureMedia>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetPeriodicSignatureMediaQueryKey(destinationId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPeriodicSignatureMedia>>> = ({ signal }) => getPeriodicSignatureMedia(destinationId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: destinationId !== null && destinationId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPeriodicSignatureMedia>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetPeriodicSignatureMediaQueryResult = NonNullable<Awaited<ReturnType<typeof getPeriodicSignatureMedia>>>
+export type GetPeriodicSignatureMediaQueryError = ErrorType<void>
+
+
+
+export function useGetPeriodicSignatureMedia<TData = Awaited<ReturnType<typeof getPeriodicSignatureMedia>>, TError = ErrorType<void>>(
+ destinationId: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPeriodicSignatureMedia>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetPeriodicSignatureMediaQueryOptions(destinationId,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getGetMessagesUrl = (params?: GetMessagesParams,) => {
   const normalizedParams = new URLSearchParams();

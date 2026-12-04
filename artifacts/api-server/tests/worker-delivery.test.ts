@@ -148,8 +148,8 @@ test("one standalone signature is queued per five sent messages and interrupted 
       )).rows[0].id;
       messageIds.push(messageId);
       const deliveryId = (await pool.query(
-        `INSERT INTO message_deliveries(message_id,destination_id,destination_key,status,send_plan,telegram_message_ids)
-         VALUES($1,$2,$3,'retrying',$4,$5) RETURNING id`,
+        `INSERT INTO message_deliveries(message_id,destination_id,destination_key,status,send_plan,telegram_message_ids,next_attempt_at)
+         VALUES($1,$2,$3,'retrying',$4,$5,now()+interval '1 day') RETURNING id`,
         [
           messageId,
           destinationId,
@@ -207,6 +207,110 @@ test("one standalone signature is queued per five sent messages and interrupted 
       [events.rows[1].id],
     );
     assert.equal(recovered.rows[0].status, "unknown");
+  } finally {
+    if (messageIds.length) await pool.query("DELETE FROM messages WHERE id=ANY($1::int[])", [messageIds]);
+    if (sourceId) await pool.query("DELETE FROM source_channels WHERE id=$1", [sourceId]);
+    if (destinationId) await pool.query("DELETE FROM destination_channels WHERE id=$1", [destinationId]);
+  }
+});
+
+test("periodic signature settings use their custom interval and send the saved photo with a link button", async () => {
+  const suffix = `${process.pid}_${Date.now()}_${++sequence}`;
+  const photoPath = `/media/scheduled/8eeb508c-aeac-4a31-a9b4-1dba31d87d30.jpg`;
+  const linkUrl = "https://example.org/offer";
+  let sourceId: number | undefined;
+  let destinationId: number | undefined;
+  const messageIds: number[] = [];
+  const apiCalls: Array<{ method: string; body: any }> = [];
+  try {
+    sourceId = (await pool.query(
+      "INSERT INTO source_channels(name,username,enabled,config) VALUES($1,$2,true,$3) RETURNING id",
+      [`periodic source ${suffix}`, `@mz_periodic_src_${suffix}`, JSON.stringify({ skipMessagesWithLinks: false })],
+    )).rows[0].id;
+    destinationId = (await pool.query(
+      "INSERT INTO destination_channels(name,username,enabled,config) VALUES($1,$2,true,$3) RETURNING id",
+      [`periodic destination ${suffix}`, `@mz_periodic_dst_${suffix}`, JSON.stringify({ signatureEnabled: false, suffix: "" })],
+    )).rows[0].id;
+    await pool.query(
+      "INSERT INTO routing_rules(source_id,destination_id,content_settings) VALUES($1,$2,$3)",
+      [sourceId, destinationId, JSON.stringify({ showSignature: false })],
+    );
+    await pool.query(
+      `INSERT INTO destination_periodic_signatures(
+        destination_id,enabled,count_every,text,photo_object_path,photo_mime_type,
+        photo_filename,photo_size,link_url
+      ) VALUES($1,true,3,'توقيع مستقل',$2,'image/jpeg','periodic.jpg',4,$3)`,
+      [destinationId, photoPath, linkUrl],
+    );
+
+    const contentHash = routeContentSettingsKey(normalizeRouteContentSettings({ showSignature: false }, true));
+    for (let index = 0; index < 3; index++) {
+      const messageId = (await pool.query(
+        `INSERT INTO messages(source_id,source_key,telegram_message_id,text)
+         VALUES($1,$2,$3,$4) RETURNING id`,
+        [sourceId, `@mz_periodic_src_${suffix}`, index + 1, `periodic message ${index + 1}`],
+      )).rows[0].id;
+      messageIds.push(messageId);
+      const deliveryId = (await pool.query(
+        `INSERT INTO message_deliveries(message_id,destination_id,destination_key,status,send_plan,telegram_message_ids)
+         VALUES($1,$2,$3,'retrying',$4,$5) RETURNING id`,
+        [
+          messageId,
+          destinationId,
+          `@mz_periodic_dst_${suffix}`,
+          JSON.stringify([{
+            method: "sendMessage", text: `periodic message ${index + 1}`, hideSourceLink: false,
+            removeLinks: false, linkPolicyVersion: CURRENT_LINK_POLICY_VERSION, contentSettingsHash: contentHash,
+          }]),
+          JSON.stringify([9100 + index]),
+        ],
+      )).rows[0].id;
+      await processDelivery(deliveryId, {
+        workerEnabled,
+        api: async () => assert.fail("Already confirmed message parts must not be sent again"),
+      });
+    }
+
+    const event = await pool.query(
+      `SELECT status,text,photo_object_path,photo_mime_type,photo_filename,photo_size,link_url
+       FROM destination_signature_outbox WHERE destination_id=$1`,
+      [destinationId],
+    );
+    assert.equal(event.rows.length, 1);
+    assert.equal(event.rows[0].status, "pending");
+    assert.equal(event.rows[0].text, "توقيع مستقل");
+    assert.equal(event.rows[0].photo_object_path, photoPath);
+    assert.equal(event.rows[0].link_url, linkUrl);
+    assert.equal(await processPendingSignature({
+      downloadMedia: async (objectPath, mimeType, size) => {
+        assert.equal(objectPath, photoPath);
+        assert.equal(mimeType, "image/jpeg");
+        assert.equal(size, 4);
+        return Buffer.from("jpeg");
+      },
+      api: async (method, body) => {
+        apiCalls.push({ method, body });
+        return { message_id: 29001 };
+      },
+    }), true);
+    assert.equal(apiCalls.length, 1);
+    assert.equal(apiCalls[0]?.method, "sendPhoto");
+    const form = apiCalls[0]?.body as FormData;
+    assert.equal(form.get("chat_id"), `@mz_periodic_dst_${suffix}`);
+    assert.equal(form.get("caption"), "توقيع مستقل");
+    assert.deepEqual(JSON.parse(String(form.get("reply_markup"))), {
+      inline_keyboard: [[{ text: "فتح الرابط", url: linkUrl }]],
+    });
+    const counter = await pool.query(
+      "SELECT messages_since_last_signature FROM destination_signature_state WHERE destination_id=$1",
+      [destinationId],
+    );
+    assert.equal(counter.rows[0].messages_since_last_signature, 0);
+    const completed = await pool.query(
+      "SELECT status FROM destination_signature_outbox WHERE destination_id=$1",
+      [destinationId],
+    );
+    assert.equal(completed.rows[0].status, "sent");
   } finally {
     if (messageIds.length) await pool.query("DELETE FROM messages WHERE id=ANY($1::int[])", [messageIds]);
     if (sourceId) await pool.query("DELETE FROM source_channels WHERE id=$1", [sourceId]);

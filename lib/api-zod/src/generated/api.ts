@@ -393,6 +393,118 @@ export const SaveRoutingResponse = zod.object({
 })
 
 
+
+export const getPeriodicSignatureSettingsResponseCountEveryMax = 10000;
+
+export const getPeriodicSignatureSettingsResponseTextMax = 1024;
+
+export const getPeriodicSignatureSettingsResponsePhotoObjectPathMax = 500;
+
+export const getPeriodicSignatureSettingsResponsePhotoMimeTypeRegExp = new RegExp('^image/(jpeg|png|webp)$');
+export const getPeriodicSignatureSettingsResponsePhotoFilenameMax = 255;
+
+export const getPeriodicSignatureSettingsResponsePhotoSizeMax = 10000000;
+
+export const getPeriodicSignatureSettingsResponseLinkUrlMax = 2048;
+
+export const getPeriodicSignatureSettingsResponseMessagesSinceLastSignatureMin = 0;
+
+
+
+export const GetPeriodicSignatureSettingsResponseItem = zod.object({
+  "destinationId": zod.number().int().min(1),
+  "destinationName": zod.string(),
+  "destinationUsername": zod.string(),
+  "enabled": zod.boolean(),
+  "countEvery": zod.number().int().min(1).max(getPeriodicSignatureSettingsResponseCountEveryMax),
+  "text": zod.string().max(getPeriodicSignatureSettingsResponseTextMax),
+  "photoObjectPath": zod.string().max(getPeriodicSignatureSettingsResponsePhotoObjectPathMax).nullable(),
+  "photoMimeType": zod.string().regex(getPeriodicSignatureSettingsResponsePhotoMimeTypeRegExp).nullable(),
+  "photoFilename": zod.string().max(getPeriodicSignatureSettingsResponsePhotoFilenameMax).nullable(),
+  "photoSize": zod.number().int().min(1).max(getPeriodicSignatureSettingsResponsePhotoSizeMax).nullable(),
+  "linkUrl": zod.string().max(getPeriodicSignatureSettingsResponseLinkUrlMax).nullable(),
+  "messagesSinceLastSignature": zod.number().int().min(getPeriodicSignatureSettingsResponseMessagesSinceLastSignatureMin)
+})
+export const GetPeriodicSignatureSettingsResponse = zod.array(GetPeriodicSignatureSettingsResponseItem)
+
+
+
+export const updatePeriodicSignatureSettingsBodySettingsItemCountEveryMax = 10000;
+
+export const updatePeriodicSignatureSettingsBodySettingsItemTextMax = 1024;
+
+export const updatePeriodicSignatureSettingsBodySettingsItemPhotoObjectPathMax = 500;
+
+export const updatePeriodicSignatureSettingsBodySettingsItemPhotoMimeTypeRegExp = new RegExp('^image/(jpeg|png|webp)$');
+export const updatePeriodicSignatureSettingsBodySettingsItemPhotoFilenameMax = 255;
+
+export const updatePeriodicSignatureSettingsBodySettingsItemPhotoSizeMax = 10000000;
+
+export const updatePeriodicSignatureSettingsBodySettingsItemLinkUrlMax = 2048;
+
+export const updatePeriodicSignatureSettingsBodySettingsMax = 100;
+
+
+
+export const UpdatePeriodicSignatureSettingsBody = zod.object({
+  "settings": zod.array(zod.object({
+  "destinationId": zod.number().int().min(1),
+  "enabled": zod.boolean(),
+  "countEvery": zod.number().int().min(1).max(updatePeriodicSignatureSettingsBodySettingsItemCountEveryMax),
+  "text": zod.string().max(updatePeriodicSignatureSettingsBodySettingsItemTextMax),
+  "photoObjectPath": zod.string().max(updatePeriodicSignatureSettingsBodySettingsItemPhotoObjectPathMax).nullable(),
+  "photoMimeType": zod.string().regex(updatePeriodicSignatureSettingsBodySettingsItemPhotoMimeTypeRegExp).nullable(),
+  "photoFilename": zod.string().max(updatePeriodicSignatureSettingsBodySettingsItemPhotoFilenameMax).nullable(),
+  "photoSize": zod.number().int().min(1).max(updatePeriodicSignatureSettingsBodySettingsItemPhotoSizeMax).nullable(),
+  "linkUrl": zod.string().max(updatePeriodicSignatureSettingsBodySettingsItemLinkUrlMax).nullable()
+})).max(updatePeriodicSignatureSettingsBodySettingsMax)
+})
+
+
+export const updatePeriodicSignatureSettingsResponseCountEveryMax = 10000;
+
+export const updatePeriodicSignatureSettingsResponseTextMax = 1024;
+
+export const updatePeriodicSignatureSettingsResponsePhotoObjectPathMax = 500;
+
+export const updatePeriodicSignatureSettingsResponsePhotoMimeTypeRegExp = new RegExp('^image/(jpeg|png|webp)$');
+export const updatePeriodicSignatureSettingsResponsePhotoFilenameMax = 255;
+
+export const updatePeriodicSignatureSettingsResponsePhotoSizeMax = 10000000;
+
+export const updatePeriodicSignatureSettingsResponseLinkUrlMax = 2048;
+
+export const updatePeriodicSignatureSettingsResponseMessagesSinceLastSignatureMin = 0;
+
+
+
+export const UpdatePeriodicSignatureSettingsResponseItem = zod.object({
+  "destinationId": zod.number().int().min(1),
+  "destinationName": zod.string(),
+  "destinationUsername": zod.string(),
+  "enabled": zod.boolean(),
+  "countEvery": zod.number().int().min(1).max(updatePeriodicSignatureSettingsResponseCountEveryMax),
+  "text": zod.string().max(updatePeriodicSignatureSettingsResponseTextMax),
+  "photoObjectPath": zod.string().max(updatePeriodicSignatureSettingsResponsePhotoObjectPathMax).nullable(),
+  "photoMimeType": zod.string().regex(updatePeriodicSignatureSettingsResponsePhotoMimeTypeRegExp).nullable(),
+  "photoFilename": zod.string().max(updatePeriodicSignatureSettingsResponsePhotoFilenameMax).nullable(),
+  "photoSize": zod.number().int().min(1).max(updatePeriodicSignatureSettingsResponsePhotoSizeMax).nullable(),
+  "linkUrl": zod.string().max(updatePeriodicSignatureSettingsResponseLinkUrlMax).nullable(),
+  "messagesSinceLastSignature": zod.number().int().min(updatePeriodicSignatureSettingsResponseMessagesSinceLastSignatureMin)
+})
+export const UpdatePeriodicSignatureSettingsResponse = zod.array(UpdatePeriodicSignatureSettingsResponseItem)
+
+
+
+
+
+export const GetPeriodicSignatureMediaParams = zod.object({
+  "destinationId": zod.coerce.number().int().min(1)
+})
+
+export const GetPeriodicSignatureMediaResponse = zod.unknown()
+
+
 export const GetMessagesQueryParams = zod.object({
   "search": zod.coerce.string().optional(),
   "status": zod.coerce.string().optional(),

@@ -171,6 +171,49 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ActionResult' }
+  /mz/periodic-signatures:
+    get:
+      operationId: getPeriodicSignatureSettings
+      responses:
+        '200':
+          description: Periodic signature settings for saved destinations
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/PeriodicSignatureSetting' }
+    put:
+      operationId: updatePeriodicSignatureSettings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PeriodicSignatureSettingsInput' }
+      responses:
+        '200':
+          description: Periodic signature settings saved
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/PeriodicSignatureSetting' }
+  /mz/periodic-signatures/{destinationId}/media:
+    parameters:
+      - { name: destinationId, in: path, required: true, schema: { type: integer, minimum: 1 } }
+    get:
+      operationId: getPeriodicSignatureMedia
+      responses:
+        '200':
+          description: Configured periodic signature image
+          content:
+            image/jpeg:
+              schema: { type: string, format: binary }
+            image/png:
+              schema: { type: string, format: binary }
+            image/webp:
+              schema: { type: string, format: binary }
+        '404':
+          description: No configured image
   /mz/messages:
     get:
       operationId: getMessages
@@ -558,6 +601,43 @@ components:
       properties:
         destinationId: { type: integer }
         contentSettings: { $ref: '#/components/schemas/RouteContentSettings' }
+    PeriodicSignatureSetting:
+      type: object
+      required: [destinationId, destinationName, destinationUsername, enabled, countEvery, text, photoObjectPath, photoMimeType, photoFilename, photoSize, linkUrl, messagesSinceLastSignature]
+      properties:
+        destinationId: { type: integer, minimum: 1 }
+        destinationName: { type: string }
+        destinationUsername: { type: string }
+        enabled: { type: boolean }
+        countEvery: { type: integer, minimum: 1, maximum: 10000 }
+        text: { type: string, maxLength: 1024 }
+        photoObjectPath: { type: [string, 'null'], maxLength: 500 }
+        photoMimeType: { type: [string, 'null'], pattern: '^image/(jpeg|png|webp)$' }
+        photoFilename: { type: [string, 'null'], maxLength: 255 }
+        photoSize: { type: [integer, 'null'], minimum: 1, maximum: 10000000 }
+        linkUrl: { type: [string, 'null'], maxLength: 2048 }
+        messagesSinceLastSignature: { type: integer, minimum: 0 }
+    PeriodicSignatureSettingInput:
+      type: object
+      required: [destinationId, enabled, countEvery, text, photoObjectPath, photoMimeType, photoFilename, photoSize, linkUrl]
+      properties:
+        destinationId: { type: integer, minimum: 1 }
+        enabled: { type: boolean }
+        countEvery: { type: integer, minimum: 1, maximum: 10000 }
+        text: { type: string, maxLength: 1024 }
+        photoObjectPath: { type: [string, 'null'], maxLength: 500 }
+        photoMimeType: { type: [string, 'null'], pattern: '^image/(jpeg|png|webp)$' }
+        photoFilename: { type: [string, 'null'], maxLength: 255 }
+        photoSize: { type: [integer, 'null'], minimum: 1, maximum: 10000000 }
+        linkUrl: { type: [string, 'null'], maxLength: 2048 }
+    PeriodicSignatureSettingsInput:
+      type: object
+      required: [settings]
+      properties:
+        settings:
+          type: array
+          maxItems: 100
+          items: { $ref: '#/components/schemas/PeriodicSignatureSettingInput' }
     RoutingInput:
       type: object
       required: [rules]

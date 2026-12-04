@@ -19,6 +19,7 @@ import SettingsPage from '@/pages/settings';
 import PreviewPage from '@/pages/preview';
 import ServicesPage from '@/pages/services';
 import ScheduledPage from '@/pages/scheduled';
+import PeriodicSignaturesPage from '@/pages/periodic-signatures';
 import GuidePage from '@/pages/guide';
 import { Redirect, Route, Switch, useLocation, Router as WouterRouter } from 'wouter';
 
@@ -73,6 +74,7 @@ const SettingsRoute = guard(SettingsPage);
 const PreviewRoute = guard(PreviewPage);
 const ServicesRoute = guard(ServicesPage);
 const ScheduledRoute = guard(ScheduledPage);
+const PeriodicSignaturesRoute = guard(PeriodicSignaturesPage);
 
 function Router() {
   const [location] = useLocation();
@@ -92,6 +94,7 @@ function Router() {
         <Route path="/preview" component={PreviewRoute} />
         <Route path="/services" component={ServicesRoute} />
         <Route path="/scheduled" component={ScheduledRoute} />
+        <Route path="/periodic-signatures" component={PeriodicSignaturesRoute} />
         <Route component={NotFound} />
       </Switch>
     </ErrorBoundary>
