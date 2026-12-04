@@ -76,3 +76,24 @@ export const deliveryAttempts = pgTable("delivery_attempts", {
   detail: text("detail"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
+export const destinationSignatureState = pgTable("destination_signature_state", {
+  destinationId: integer("destination_id").primaryKey().references(() => destinationChannels.id, { onDelete: "cascade" }),
+  messagesSinceLastSignature: integer("messages_since_last_signature").notNull().default(0),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+export const destinationSignatureOutbox = pgTable("destination_signature_outbox", {
+  id: serial("id").primaryKey(),
+  destinationId: integer("destination_id").notNull().references(() => destinationChannels.id, { onDelete: "cascade" }),
+  triggerDeliveryId: integer("trigger_delivery_id").notNull().references(() => messageDeliveries.id, { onDelete: "cascade" }),
+  text: text("text").notNull(),
+  status: text("status").notNull().default("pending"),
+  attempts: integer("attempts").notNull().default(0),
+  nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).notNull().defaultNow(),
+  telegramMessageId: integer("telegram_message_id"),
+  error: text("error"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex("destination_signature_outbox_trigger_delivery_unique").on(t.triggerDeliveryId),
+  index("destination_signature_outbox_queue").on(t.status, t.nextAttemptAt),
+]);

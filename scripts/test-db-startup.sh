@@ -63,12 +63,12 @@ stop_api() {
 }
 
 start_api
-test "$(sql "SELECT count(*) FROM information_schema.tables WHERE table_schema='public'")" = "18"
+test "$(sql "SELECT count(*) FROM information_schema.tables WHERE table_schema='public'")" = "20"
 test "$(sql 'SELECT count(*) FROM drizzle.__drizzle_migrations')" = "$EXPECTED_MIGRATIONS"
 test "$(sql 'SELECT count(*) FROM admin_settings WHERE id=1 AND length(password_hash)>0')" = "1"
 sql "INSERT INTO app_settings(key,value) VALUES ('startup_test_marker','\"preserved\"'::jsonb)" >/dev/null
 original_hash="$(sql 'SELECT password_hash FROM admin_settings WHERE id=1')"
-echo "PASS: fresh database migrated; 18 application tables exist; admin initialization succeeded."
+echo "PASS: fresh database migrated; 20 application tables exist; admin initialization succeeded."
 
 origin="http://127.0.0.1:$API_PORT"
 cookie_jar="$TEST_ROOT/cookies.txt"

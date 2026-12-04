@@ -2,6 +2,7 @@ import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { pool } from "../src/lib/store";
 import { processDelivery } from "../src/lib/worker";
+import { processPendingSignature, recoverInterruptedSignatures } from "../src/lib/signature-worker";
 import { TelegramApiError } from "../src/lib/telegram-bot";
 import { normalizeRouteContentSettings, routeContentSettingsKey } from "../src/lib/route-content";
 import { createSendPlan, CURRENT_LINK_POLICY_VERSION } from "../src/lib/composition";
@@ -113,6 +114,104 @@ test("an excluded full source text skips its queued delivery without sending pri
     assert.deepEqual(state.telegram_message_ids, []);
     assert.equal(state.send_plan, null);
   });
+});
+
+test("one standalone signature is queued per five sent messages and interrupted sends are not repeated", async () => {
+  const suffix = `${process.pid}_${Date.now()}_${++sequence}`;
+  const signatureText = `UNIT_SIGNATURE_${suffix}`;
+  let sourceId: number | undefined;
+  let destinationId: number | undefined;
+  const messageIds: number[] = [];
+  const apiCalls: Array<{ method: string; body: any }> = [];
+  try {
+    sourceId = (await pool.query(
+      "INSERT INTO source_channels(name,username,enabled,config) VALUES($1,$2,true,$3) RETURNING id",
+      [`signature source ${suffix}`, `@mz_sig_src_${suffix}`, JSON.stringify({ skipMessagesWithLinks: false })],
+    )).rows[0].id;
+    destinationId = (await pool.query(
+      "INSERT INTO destination_channels(name,username,enabled,config) VALUES($1,$2,true,$3) RETURNING id",
+      [`signature destination ${suffix}`, `@mz_sig_dst_${suffix}`, JSON.stringify({
+        signatureEnabled: true, suffix: signatureText, attachSource: false,
+      })],
+    )).rows[0].id;
+    await pool.query(
+      "INSERT INTO routing_rules(source_id,destination_id,content_settings) VALUES($1,$2,$3)",
+      [sourceId, destinationId, JSON.stringify({ showSignature: true })],
+    );
+
+    const contentHash = routeContentSettingsKey(normalizeRouteContentSettings({ showSignature: true }, true));
+    for (let index = 0; index < 10; index++) {
+      const messageId = (await pool.query(
+        `INSERT INTO messages(source_id,source_key,telegram_message_id,text)
+         VALUES($1,$2,$3,$4) RETURNING id`,
+        [sourceId, `@mz_sig_src_${suffix}`, index + 1, `message ${index + 1}`],
+      )).rows[0].id;
+      messageIds.push(messageId);
+      const deliveryId = (await pool.query(
+        `INSERT INTO message_deliveries(message_id,destination_id,destination_key,status,send_plan,telegram_message_ids)
+         VALUES($1,$2,$3,'retrying',$4,$5) RETURNING id`,
+        [
+          messageId,
+          destinationId,
+          `@mz_sig_dst_${suffix}`,
+          JSON.stringify([{
+            method: "sendMessage", text: `message ${index + 1}`, hideSourceLink: false,
+            removeLinks: false, linkPolicyVersion: CURRENT_LINK_POLICY_VERSION, contentSettingsHash: contentHash,
+          }]),
+          JSON.stringify([9000 + index]),
+        ],
+      )).rows[0].id;
+      await processDelivery(deliveryId, {
+        workerEnabled,
+        api: async () => assert.fail("Already confirmed message parts must not be sent again"),
+      });
+      if (index === 4) {
+        const pending = await pool.query(
+          "SELECT status FROM destination_signature_outbox WHERE destination_id=$1",
+          [destinationId],
+        );
+        assert.deepEqual(pending.rows.map(row => row.status), ["pending"]);
+        assert.equal(await processPendingSignature({
+          api: async (method, body) => {
+            apiCalls.push({ method, body });
+            return { message_id: 19001 };
+          },
+        }), true);
+        assert.equal(await processPendingSignature({
+          api: async () => assert.fail("A sent signature must not be repeated"),
+        }), false);
+      }
+    }
+
+    const events = await pool.query(
+      "SELECT id,status FROM destination_signature_outbox WHERE destination_id=$1 ORDER BY id",
+      [destinationId],
+    );
+    assert.equal(events.rows.length, 2);
+    assert.equal(events.rows[0].status, "sent");
+    assert.equal(events.rows[1].status, "pending");
+    assert.equal(apiCalls.length, 1);
+    assert.equal(apiCalls[0]?.method, "sendMessage");
+    assert.equal(apiCalls[0]?.body.text, signatureText);
+
+    await pool.query(
+      "UPDATE destination_signature_outbox SET status='sending' WHERE id=$1",
+      [events.rows[1].id],
+    );
+    await recoverInterruptedSignatures();
+    assert.equal(await processPendingSignature({
+      api: async () => assert.fail("Interrupted signature sends must not be retried automatically"),
+    }), false);
+    const recovered = await pool.query(
+      "SELECT status FROM destination_signature_outbox WHERE id=$1",
+      [events.rows[1].id],
+    );
+    assert.equal(recovered.rows[0].status, "unknown");
+  } finally {
+    if (messageIds.length) await pool.query("DELETE FROM messages WHERE id=ANY($1::int[])", [messageIds]);
+    if (sourceId) await pool.query("DELETE FROM source_channels WHERE id=$1", [sourceId]);
+    if (destinationId) await pool.query("DELETE FROM destination_channels WHERE id=$1", [destinationId]);
+  }
 });
 
 test("queued linked content is rebuilt without URLs and sent once, never discarded wholesale", async () => {

@@ -8,6 +8,8 @@ export const requiredDatabaseTables = [
   "messages",
   "message_deliveries",
   "delivery_attempts",
+  "destination_signature_state",
+  "destination_signature_outbox",
   "app_settings",
   "market_prices",
   "message_translations",

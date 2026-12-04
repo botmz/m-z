@@ -20,6 +20,8 @@ test("schema verification reports missing admin and application tables", () => {
     "routing_rules",
     "message_deliveries",
     "delivery_attempts",
+    "destination_signature_state",
+    "destination_signature_outbox",
     "app_settings",
     "market_prices",
     "message_translations",

@@ -6,6 +6,7 @@ import { refreshPrices } from "./market";
 import { logger } from "./logger";
 import { resolveWorkerHealth, type WorkerHeartbeat } from "./worker-health";
 import { normalizeRouteContentSettings, routeContentSettingsKey, routeAllowsMedia, isRouteMessageExcluded } from "./route-content";
+import { processPendingSignature, recordCompletedDeliverySignature, recoverInterruptedSignatures } from "./signature-worker";
 import type { PoolClient } from "@workspace/db";
 
 let loopBusy = false;
@@ -198,7 +199,24 @@ export async function processDelivery(id: number, {
       attemptedSend = false;
       await new Promise(resolve => setTimeout(resolve, 1100));
     }
-    await pool.query("UPDATE message_deliveries SET status='sent',error=NULL,updated_at=now() WHERE id=$1", [id]);
+    const completion = await pool.connect();
+    try {
+      await completion.query("BEGIN");
+      const completed = await completion.query(
+        `UPDATE message_deliveries SET status='sent',error=NULL,updated_at=now()
+         WHERE id=$1 AND status IN ('processing','sending') RETURNING id`,
+        [id],
+      );
+      if (completed.rows.length) {
+        await recordCompletedDeliverySignature(completion, delivery.destination_id, id);
+      }
+      await completion.query("COMMIT");
+    } catch (error) {
+      await completion.query("ROLLBACK");
+      throw error;
+    } finally {
+      completion.release();
+    }
     await pool.query("UPDATE destination_channels SET last_message_at=now(),status='ready',last_error=NULL WHERE id=$1", [delivery.destination_id]);
     await pool.query("INSERT INTO delivery_attempts(delivery_id,status) VALUES($1,'sent')", [id]);
     await audit("info", "delivery", `تم نشر رسالة من ${source.username} إلى ${destination.username}`);
@@ -233,6 +251,7 @@ async function tick() {
       });
       await pool.query(`UPDATE message_deliveries SET status='unknown',error='توقفت الخدمة أثناء إرسال غير مؤكد؛ يلزم تحقق يدوي لمنع التكرار',updated_at=now() WHERE status='sending'`);
       await pool.query("UPDATE message_deliveries SET status='retrying',next_attempt_at=now() WHERE status='processing'");
+      await recoverInterruptedSignatures();
     }
     await leader.query("SELECT 1");
     const enabled = await getSetting("worker_enabled", false);
@@ -249,6 +268,7 @@ async function tick() {
     if (!enabled || !readerConnected() || botState.status !== "connected") return;
     if (now - lastCatchUp > 60000) { lastCatchUp = now; await catchUp(); }
     if (Date.now() < blockedUntil) return;
+    if (await processPendingSignature()) return;
     const { rows } = await pool.query(`SELECT id FROM message_deliveries WHERE status IN ('pending','retrying')
       AND next_attempt_at<=now() ORDER BY id LIMIT 1`);
     if (rows[0]) await processDelivery(rows[0].id);
