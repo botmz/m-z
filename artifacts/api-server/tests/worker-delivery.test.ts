@@ -286,6 +286,13 @@ test("periodic signature settings use their custom interval and send the saved p
     assert.equal(event.rows[0].text, "توقيع مستقل");
     assert.equal(event.rows[0].photo_object_path, photoPath);
     assert.equal(event.rows[0].link_url, linkUrl);
+    await pool.query(
+      `UPDATE destination_signature_outbox
+       SET text='توقيع قديم',photo_object_path=NULL,photo_mime_type=NULL,
+         photo_filename=NULL,photo_size=NULL,link_url='https://example.org/old'
+       WHERE destination_id=$1`,
+      [destinationId],
+    );
     assert.equal(await processPendingSignature({
       downloadMedia: async (objectPath, mimeType, size) => {
         assert.equal(objectPath, photoPath);
@@ -312,10 +319,14 @@ test("periodic signature settings use their custom interval and send the saved p
     );
     assert.equal(counter.rows[0].messages_since_last_signature, 0);
     const completed = await pool.query(
-      "SELECT status FROM destination_signature_outbox WHERE destination_id=$1",
+      `SELECT status,text,photo_object_path,photo_mime_type,photo_filename,photo_size,link_url
+       FROM destination_signature_outbox WHERE destination_id=$1`,
       [destinationId],
     );
     assert.equal(completed.rows[0].status, "sent");
+    assert.equal(completed.rows[0].text, "توقيع مستقل");
+    assert.equal(completed.rows[0].photo_object_path, photoPath);
+    assert.equal(completed.rows[0].link_url, linkUrl);
   } finally {
     if (messageIds.length) await pool.query("DELETE FROM messages WHERE id=ANY($1::int[])", [messageIds]);
     if (sourceId) await pool.query("DELETE FROM source_channels WHERE id=$1", [sourceId]);

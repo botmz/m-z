@@ -119,17 +119,34 @@ export async function processPendingSignature({
   downloadMedia?: typeof downloadScheduledMedia;
 } = {}): Promise<boolean> {
   const { rows } = await pool.query(
-    `UPDATE destination_signature_outbox o
-     SET status='sending',attempts=o.attempts+1,error=NULL,updated_at=now()
-     WHERE o.id=(
-       SELECT candidate.id FROM destination_signature_outbox candidate
-       JOIN destination_channels d ON d.id=candidate.destination_id
-       WHERE candidate.status IN ('pending','retrying')
-         AND candidate.next_attempt_at<=now() AND d.enabled
-       ORDER BY candidate.id
-       FOR UPDATE OF candidate SKIP LOCKED LIMIT 1
+    `WITH candidate AS (
+       SELECT queued.id,queued.destination_id
+       FROM destination_signature_outbox queued
+       JOIN destination_channels d ON d.id=queued.destination_id
+       LEFT JOIN destination_periodic_signatures ps ON ps.destination_id=d.id
+       WHERE queued.status IN ('pending','retrying')
+         AND queued.next_attempt_at<=now()
+         AND d.enabled
+         AND (ps.destination_id IS NULL OR ps.enabled)
+       ORDER BY queued.id
+       FOR UPDATE OF queued SKIP LOCKED
+       LIMIT 1
      )
-     AND o.status IN ('pending','retrying')
+     UPDATE destination_signature_outbox o
+     SET status='sending',attempts=o.attempts+1,error=NULL,updated_at=now(),
+       text=CASE WHEN ps.destination_id IS NULL THEN o.text ELSE ps.text END,
+       photo_object_path=CASE WHEN ps.destination_id IS NULL THEN o.photo_object_path ELSE ps.photo_object_path END,
+       photo_mime_type=CASE WHEN ps.destination_id IS NULL THEN o.photo_mime_type ELSE ps.photo_mime_type END,
+       photo_filename=CASE WHEN ps.destination_id IS NULL THEN o.photo_filename ELSE ps.photo_filename END,
+       photo_size=CASE WHEN ps.destination_id IS NULL THEN o.photo_size ELSE ps.photo_size END,
+       link_url=CASE WHEN ps.destination_id IS NULL THEN o.link_url ELSE ps.link_url END
+     FROM candidate c
+     JOIN destination_channels d ON d.id=c.destination_id
+     LEFT JOIN destination_periodic_signatures ps ON ps.destination_id=c.destination_id
+     WHERE o.id=c.id
+       AND o.status IN ('pending','retrying')
+       AND d.enabled
+       AND (ps.destination_id IS NULL OR ps.enabled)
      RETURNING o.id,o.destination_id,o.text,o.photo_object_path,o.photo_mime_type,
        o.photo_filename,o.photo_size,o.link_url,o.attempts`,
   );
