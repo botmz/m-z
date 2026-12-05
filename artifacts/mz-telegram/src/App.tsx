@@ -14,7 +14,6 @@ import ChannelsPage from '@/pages/channels';
 import RoutingPage from '@/pages/routing';
 import MessagesPage from '@/pages/messages';
 import LogsPage from '@/pages/logs';
-import MarketPage from '@/pages/market';
 import SettingsPage from '@/pages/settings';
 import PreviewPage from '@/pages/preview';
 import ServicesPage from '@/pages/services';
@@ -70,7 +69,6 @@ const DashRoute = guard(Dashboard);
 const RoutingRoute = guard(RoutingPage);
 const MessagesRoute = guard(MessagesPage);
 const LogsRoute = guard(LogsPage);
-const MarketRoute = guard(MarketPage);
 const SettingsRoute = guard(SettingsPage);
 const PreviewRoute = guard(PreviewPage);
 const ServicesRoute = guard(ServicesPage);
@@ -91,7 +89,6 @@ function Router() {
         <Route path="/routing" component={RoutingRoute} />
         <Route path="/messages" component={MessagesRoute} />
         <Route path="/logs" component={LogsRoute} />
-        <Route path="/market" component={MarketRoute} />
         <Route path="/settings" component={SettingsRoute} />
         <Route path="/translation" component={TranslationRoute} />
         <Route path="/preview" component={PreviewRoute} />

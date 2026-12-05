@@ -3,7 +3,7 @@ import { Link, useLocation } from 'wouter';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   Activity, Download, Eye, GitFork, LayoutDashboard, LogOut, Menu, MessageSquare, Moon,
-  ScrollText, Send, Settings as Cog, Sun, TrendingUp, CalendarClock, Repeat2, Languages,
+  ScrollText, Send, Settings as Cog, Sun, CalendarClock, Repeat2, Languages,
 } from 'lucide-react';
 import { getGetAuthQueryKey, useLogout } from '@workspace/api-client-react';
 import { Button } from '@/components/ui/button';
@@ -22,7 +22,6 @@ const NAV = [
   { href: '/scheduled', label: 'الرسائل المجدولة', icon: CalendarClock },
   { href: '/periodic-signatures', label: 'التوقيع الدوري', icon: Repeat2 },
   { href: '/logs', label: 'السجلات', icon: ScrollText },
-  { href: '/market', label: 'أسعار السوق', icon: TrendingUp },
   { href: '/preview', label: 'معاينة الرسالة', icon: Eye },
   { href: '/services', label: 'الخدمات وتيليجرام', icon: Activity },
   { href: '/settings', label: 'الإعدادات والأمان', icon: Cog },
