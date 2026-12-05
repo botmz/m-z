@@ -96,6 +96,15 @@ periodicSignaturesRouter.put("/periodic-signatures", async (req, res) => {
       if (!exists.rows.length) {
         throw Object.assign(new Error("إحدى الوجهات المحددة لم تعد موجودة"), { status: 404 });
       }
+      const previous = await client.query(
+        `SELECT count_every AS "countEvery"
+         FROM destination_periodic_signatures
+         WHERE destination_id=$1
+         FOR UPDATE`,
+        [setting.destinationId],
+      );
+      const intervalChanged = previous.rows.length === 0 ||
+        Number(previous.rows[0].countEvery) !== setting.countEvery;
       await client.query(
         `INSERT INTO destination_periodic_signatures(
           destination_id,enabled,count_every,text,photo_object_path,photo_mime_type,
@@ -112,6 +121,39 @@ periodicSignaturesRouter.put("/periodic-signatures", async (req, res) => {
           setting.photoSize, setting.linkUrl,
         ],
       );
+      if (intervalChanged) {
+        await client.query(
+          `INSERT INTO destination_signature_state(destination_id,messages_since_last_signature,updated_at)
+           VALUES($1,0,now())
+           ON CONFLICT(destination_id) DO UPDATE SET
+             messages_since_last_signature=0,updated_at=now()`,
+          [setting.destinationId],
+        );
+      }
+      if (!setting.enabled || intervalChanged) {
+        await client.query(
+          `UPDATE destination_signature_outbox
+           SET status='cancelled',error=$2,updated_at=now()
+           WHERE destination_id=$1 AND status IN ('pending','retrying')`,
+          [
+            setting.destinationId,
+            setting.enabled
+              ? "أُلغي الإرسال المعلّق بعد تغيير عدد الرسائل"
+              : "أُلغي الإرسال المعلّق لأن التوقيع الدوري متوقف",
+          ],
+        );
+      } else {
+        await client.query(
+          `UPDATE destination_signature_outbox
+           SET text=$2,photo_object_path=$3,photo_mime_type=$4,photo_filename=$5,
+             photo_size=$6,link_url=$7,error=NULL,updated_at=now()
+           WHERE destination_id=$1 AND status IN ('pending','retrying')`,
+          [
+            setting.destinationId, setting.text, setting.photoObjectPath,
+            setting.photoMimeType, setting.photoFilename, setting.photoSize, setting.linkUrl,
+          ],
+        );
+      }
     }
     await client.query("COMMIT");
   } catch (error) {
