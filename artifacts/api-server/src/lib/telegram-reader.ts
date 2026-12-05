@@ -1,4 +1,5 @@
 import { Api, TelegramClient } from "teleproto";
+import type { PoolClient } from "@workspace/db";
 import { StringSession } from "teleproto/sessions/index.js";
 import { NewMessage, type NewMessageEvent } from "teleproto/events/index.js";
 import { Logger, LogLevel } from "teleproto/extensions/Logger.js";
@@ -149,7 +150,7 @@ async function onMessage(event: NewMessageEvent) {
     if (rows[0]) await ingest(channelRow(rows[0], "source"), event.message);
   } catch (e) { await audit("error", "reader", safeError(e)); }
 }
-export async function ingest(source: Channel, message: Api.Message) {
+export async function ingest(source: Channel, message: Api.Message, transactionConnection?: PoolClient) {
   if (message.noforwards) {
     await audit("warning", "reader", `تم تجاهل رسالة من ${source.username}: المحتوى محمي من إعادة النشر`);
     return;
@@ -160,11 +161,15 @@ export async function ingest(source: Channel, message: Api.Message) {
   const hasMedia = Boolean(mediaKind);
   if (!acceptsMessage(source, originalText, hasMedia)) return;
   const media = mediaKind && source.mediaMode !== "textOnly" ? await downloadMessageMedia(message) : undefined;
-  const connection = await pool.connect();
+  const ownsConnection = !transactionConnection;
+  const connection = transactionConnection ?? await pool.connect();
   try {
-    await connection.query("BEGIN");
+    if (ownsConnection) await connection.query("BEGIN");
     const current = await connection.query("SELECT enabled FROM source_channels WHERE id=$1", [source.id]);
-    if (!current.rows[0]?.enabled) { await connection.query("ROLLBACK"); return; }
+    if (!current.rows[0]?.enabled) {
+      if (ownsConnection) await connection.query("ROLLBACK");
+      return;
+    }
     const { rows } = await connection.query(`INSERT INTO messages(
         source_id,source_key,telegram_message_id,text,has_photo,media_kind,media_data,media_mime_type,media_filename,entities
       ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
@@ -172,15 +177,23 @@ export async function ingest(source: Channel, message: Api.Message) {
     [source.id, source.username, message.id, originalText, hasMedia, mediaKind ?? "none",
       media?.buffer ?? null, media?.mimeType ?? null, media?.filename ?? null, JSON.stringify(originalEntities)]);
     if (rows[0]) {
-      await connection.query(`INSERT INTO message_deliveries(message_id,destination_id,destination_key)
-        SELECT $1,d.id,d.username FROM routing_rules r JOIN destination_channels d ON d.id=r.destination_id
+      await connection.query(`INSERT INTO message_deliveries(message_id,destination_id,destination_key,translation_status)
+        SELECT $1,d.id,d.username,
+          CASE WHEN COALESCE((SELECT value->>'translationEnabled' FROM app_settings WHERE key='settings'),'false')='true'
+            THEN 'pending_translation' ELSE 'not_requested' END
+        FROM routing_rules r JOIN destination_channels d ON d.id=r.destination_id
         WHERE r.source_id=$2 AND d.enabled=true ON CONFLICT(message_id,destination_key) DO NOTHING`, [rows[0].id, source.id]);
     }
     // Only the ordered catch-up scan advances the durable cursor. Push updates can arrive out of order.
     await connection.query(`UPDATE source_channels SET
       last_message_at=now(),status='ready',last_error=NULL WHERE id=$1`, [source.id]);
-    await connection.query("COMMIT");
-  } catch (e) { await connection.query("ROLLBACK"); throw e; } finally { connection.release(); }
+    if (ownsConnection) await connection.query("COMMIT");
+  } catch (e) {
+    if (ownsConnection) await connection.query("ROLLBACK");
+    throw e;
+  } finally {
+    if (ownsConnection) connection.release();
+  }
 }
 let catchingUp = false;
 export async function catchUp() {

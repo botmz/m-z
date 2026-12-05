@@ -3,7 +3,7 @@ import type { ChannelInput, Settings } from "@workspace/api-zod";
 
 export { pool };
 export const defaults: Settings = {
-  marketInterval: 300, marketStaleMinutes: 15, timezone: "Asia/Jerusalem", maxAttempts: 5,
+  marketInterval: 300, marketStaleMinutes: 15, timezone: "Asia/Jerusalem", maxAttempts: 5, translationEnabled: false,
 };
 export async function getSetting<T>(key: string, fallback: T): Promise<T> {
   const { rows } = await pool.query("SELECT value FROM app_settings WHERE key=$1", [key]);

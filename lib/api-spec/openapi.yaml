@@ -394,6 +394,20 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Settings' }
+  /mz/translation/test:
+    post:
+      operationId: testArabicTranslation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TranslationTestInput' }
+      responses:
+        '200':
+          description: Translation preview
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TranslationTestResponse' }
   /mz/market:
     get:
       operationId: getMarket
@@ -841,6 +855,19 @@ components:
         marketStaleMinutes: { type: integer, minimum: 1, maximum: 1440 }
         timezone: { type: string, default: Asia/Jerusalem }
         maxAttempts: { type: integer, minimum: 1, maximum: 10 }
+        translationEnabled: { type: boolean }
+    TranslationTestInput:
+      type: object
+      required: [text]
+      properties:
+        text: { type: string, minLength: 1, maxLength: 4096 }
+    TranslationTestResponse:
+      type: object
+      required: [translatedText, sourceLanguage, translated]
+      properties:
+        translatedText: { type: string }
+        sourceLanguage: { type: string }
+        translated: { type: boolean }
     MarketQuote:
       type: object
       required: [symbol, price, previousPrice, direction, provider, updatedAt, stale]

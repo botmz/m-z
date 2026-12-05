@@ -61,3 +61,5 @@ export * from './settings';
 export * from './sourceRoutingInput';
 export * from './telegramQrPasswordInput';
 export * from './testInput';
+export * from './translationTestInput';
+export * from './translationTestResponse';

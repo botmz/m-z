@@ -21,6 +21,7 @@ import ServicesPage from '@/pages/services';
 import ScheduledPage from '@/pages/scheduled';
 import PeriodicSignaturesPage from '@/pages/periodic-signatures';
 import GuidePage from '@/pages/guide';
+import TranslationPage from '@/pages/translation';
 import { Redirect, Route, Switch, useLocation, Router as WouterRouter } from 'wouter';
 
 const isUnauthorized = (e: unknown) => (e as { status?: number } | null)?.status === 401;
@@ -75,6 +76,7 @@ const PreviewRoute = guard(PreviewPage);
 const ServicesRoute = guard(ServicesPage);
 const ScheduledRoute = guard(ScheduledPage);
 const PeriodicSignaturesRoute = guard(PeriodicSignaturesPage);
+const TranslationRoute = guard(TranslationPage);
 
 function Router() {
   const [location] = useLocation();
@@ -91,6 +93,7 @@ function Router() {
         <Route path="/logs" component={LogsRoute} />
         <Route path="/market" component={MarketRoute} />
         <Route path="/settings" component={SettingsRoute} />
+        <Route path="/translation" component={TranslationRoute} />
         <Route path="/preview" component={PreviewRoute} />
         <Route path="/services" component={ServicesRoute} />
         <Route path="/scheduled" component={ScheduledRoute} />

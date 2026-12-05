@@ -22,4 +22,5 @@ export interface Settings {
      * @maximum 10
      */
   maxAttempts: number;
+  translationEnabled?: boolean;
 }

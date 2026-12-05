@@ -323,6 +323,9 @@ test("message composition passes through the original source text", async () => 
 test("legacy saved plans are rebuilt unless a converted partial send needs review", () => {
   assert.equal(savedPlanDisposition("translated", 0), "rebuild");
   assert.equal(savedPlanDisposition("translated", 1), "hold");
+  assert.equal(savedPlanDisposition("pending_translation", 0), "rebuild");
+  assert.equal(savedPlanDisposition("pending_translation", 1), "hold");
+  assert.equal(savedPlanDisposition("translated_mymemory", 1), "reuse");
   assert.equal(savedPlanDisposition("not_requested", 0), "reuse");
 });
 test("queued plans refresh old link filtering before any signature URL can be resent", () => {
@@ -594,6 +597,14 @@ test("ingest creates deliveries only for selected destinations and ignores dupli
   let sourceId: number | undefined;
   const destinationIds: number[] = [];
   try {
+    await db.query("BEGIN");
+    const existingSettings = await db.query("SELECT value FROM app_settings WHERE key='settings'");
+    const previousSettings = existingSettings.rows[0]?.value as Record<string, unknown> | undefined;
+    await db.query(
+      `INSERT INTO app_settings(key,value) VALUES('settings',$1::jsonb)
+       ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value`,
+      [JSON.stringify({ ...previousSettings, translationEnabled: true })],
+    );
     sourceId = (await db.query(
       "INSERT INTO source_channels(name,username,enabled) VALUES($1,$2,true) RETURNING id",
       [`ingest source ${suffix}`, sourceUsername],
@@ -622,11 +633,12 @@ test("ingest creates deliveries only for selected destinations and ignores dupli
       media: undefined,
     } as unknown as Api.Message;
 
-    await ingest(channelRow(sourceRow, "source"), message);
-    await ingest(channelRow(sourceRow, "source"), message);
+    await ingest(channelRow(sourceRow, "source"), message, db);
+    await ingest(channelRow(sourceRow, "source"), message, db);
 
     const persisted = await db.query(
-      `SELECT d.username, count(m.id)::int AS deliveries
+      `SELECT d.username, count(m.id)::int AS deliveries,
+         min(md.translation_status) AS "translationStatus"
        FROM destination_channels d
        LEFT JOIN message_deliveries md ON md.destination_id=d.id
        LEFT JOIN messages m ON m.id=md.message_id
@@ -636,9 +648,9 @@ test("ingest creates deliveries only for selected destinations and ignores dupli
       [sourceUsername, telegramMessageId, destinationIds],
     );
     assert.deepEqual(persisted.rows, [
-      { username: destinationUsernames[2], deliveries: 0 },
-      { username: destinationUsernames[0], deliveries: 1 },
-      { username: destinationUsernames[1], deliveries: 1 },
+      { username: destinationUsernames[2], deliveries: 0, translationStatus: null },
+      { username: destinationUsernames[0], deliveries: 1, translationStatus: "pending_translation" },
+      { username: destinationUsernames[1], deliveries: 1, translationStatus: "pending_translation" },
     ].sort((a, b) => a.username.localeCompare(b.username)));
     const messageCount = await db.query(
       "SELECT count(*)::int AS count FROM messages WHERE source_key=$1 AND telegram_message_id=$2",
@@ -646,12 +658,7 @@ test("ingest creates deliveries only for selected destinations and ignores dupli
     );
     assert.equal(messageCount.rows[0].count, 1);
   } finally {
-    await db.query(
-      "DELETE FROM messages WHERE source_key=$1 AND telegram_message_id=$2",
-      [sourceUsername, telegramMessageId],
-    );
-    if (sourceId) await db.query("DELETE FROM source_channels WHERE id=$1", [sourceId]);
-    if (destinationIds.length) await db.query("DELETE FROM destination_channels WHERE id=ANY($1::int[])", [destinationIds]);
+    await db.query("ROLLBACK");
     db.release();
   }
 });

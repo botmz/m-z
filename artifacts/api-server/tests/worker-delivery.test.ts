@@ -7,7 +7,7 @@ import { TelegramApiError } from "../src/lib/telegram-bot";
 import { normalizeRouteContentSettings, routeContentSettingsKey } from "../src/lib/route-content";
 import { createSendPlan, CURRENT_LINK_POLICY_VERSION } from "../src/lib/composition";
 import express from "express";
-import { operationsRouter } from "../src/routes/mz/operations";
+import { mergeSettings, operationsRouter } from "../src/routes/mz/operations";
 import { SaveSettingsBody } from "@workspace/api-zod";
 
 // Exercise the real persisted queue and worker, replacing only external sends and
@@ -15,6 +15,7 @@ import { SaveSettingsBody } from "@workspace/api-zod";
 async function fixture(text: string, run: (f: {
   id: number;
   sourceKey: string;
+  setTranslationPending: () => Promise<unknown>;
   enableFilter: () => Promise<unknown>;
   setText: (text: string) => Promise<unknown>;
   saveMedia: (kind: string, data: Buffer, mimeType: string, filename: string) => Promise<unknown>;
@@ -54,6 +55,10 @@ async function fixture(text: string, run: (f: {
     await run({
       id,
       sourceKey: `@mz_worker_src_${suffix}`,
+      setTranslationPending: () => pool.query(
+        "UPDATE message_deliveries SET translation_status='pending_translation' WHERE id=$1",
+        [id],
+      ),
       enableFilter: () => pool.query(
         `UPDATE source_channels SET config=jsonb_set(config,'{skipMessagesWithLinks}','true') WHERE id=$1`,
         [sourceId],
@@ -482,7 +487,7 @@ test("a queued document is sent as a Telegram file with its original caption", a
   });
 });
 
-test("removed translation cannot be reactivated or tested through old API clients", async () => {
+test("translation is opt-in and old settings payloads remain valid", async () => {
   const app = express();
   app.use(express.json(), operationsRouter);
   const server = app.listen(0, "127.0.0.1");
@@ -494,18 +499,109 @@ test("removed translation cannot be reactivated or tested through old API client
     const configResponse = await fetch(`${base}/settings`);
     assert.equal(configResponse.status, 200);
     const config = await configResponse.json();
+    assert.equal(typeof config.translationEnabled, "boolean");
     assert.equal(config.translationProvider, undefined);
-    const parsed = SaveSettingsBody.parse({ ...config, translationProvider: "gemini" });
-    assert(!("translationProvider" in parsed));
-    const providerTest = await fetch(`${base}/translation/test`, {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ provider: "gemini", model: "unused" }),
+    const enabled = SaveSettingsBody.parse({ ...config, translationEnabled: true });
+    assert.equal(enabled.translationEnabled, true);
+    const legacy = SaveSettingsBody.parse({
+      marketInterval: config.marketInterval,
+      marketStaleMinutes: config.marketStaleMinutes,
+      timezone: config.timezone,
+      maxAttempts: config.maxAttempts,
     });
-    assert.equal(providerTest.status, 404);
+    assert.equal(legacy.translationEnabled, undefined);
+    assert.equal(mergeSettings({ ...config, translationEnabled: true }, legacy).translationEnabled, true);
   } finally {
     server.closeAllConnections();
     await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
   }
+});
+
+test("newly queued English messages are translated before any Telegram send", async () => {
+  await fixture("Good morning, market update", async (f) => {
+    await f.setTranslationPending();
+    let sentText = "";
+    let translationCalls = 0;
+    await processDelivery(f.id, {
+      workerEnabled,
+      api: async (_method: string, body: any) => {
+        sentText = body.text;
+        return { message_id: 912 };
+      },
+      translate: async (_messageId, text) => {
+        translationCalls += 1;
+        assert.equal(text, "Good morning, market update");
+        return { text: "صباح الخير، تحديث السوق", entities: [], sourceLanguage: "en", translated: true };
+      },
+    });
+    assert.equal(translationCalls, 1);
+    assert.equal(sentText, "صباح الخير، تحديث السوق");
+    assert.equal((await f.state()).translation_status, "translated_mymemory");
+    assert.equal((await f.state()).status, "sent");
+  });
+});
+
+test("newly queued Arabic messages are passed through unchanged", async () => {
+  await fixture("نص عربي يبقى كما هو", async (f) => {
+    await f.setTranslationPending();
+    let sentText = "";
+    await processDelivery(f.id, {
+      workerEnabled,
+      api: async (_method: string, body: any) => {
+        sentText = body.text;
+        return { message_id: 915 };
+      },
+      translate: async (_messageId, text) => ({
+        text,
+        entities: [],
+        sourceLanguage: "ar",
+        translated: false,
+      }),
+    });
+    assert.equal(sentText, "نص عربي يبقى كما هو");
+    assert.equal((await f.state()).translation_status, "unchanged_arabic");
+  });
+});
+
+test("messages queued before translation is enabled keep the original text", async () => {
+  await fixture("Old English message", async (f) => {
+    let translationCalls = 0;
+    let sentText = "";
+    await processDelivery(f.id, {
+      workerEnabled,
+      api: async (_method: string, body: any) => {
+        sentText = body.text;
+        return { message_id: 913 };
+      },
+      translate: async () => {
+        translationCalls += 1;
+        throw new Error("must not translate previously queued messages");
+      },
+    });
+    assert.equal(translationCalls, 0);
+    assert.equal(sentText, "Old English message");
+    assert.equal((await f.state()).translation_status, "not_requested");
+  });
+});
+
+test("translation provider failure retries without sending the untranslated text", async () => {
+  await fixture("English text that must be translated", async (f) => {
+    await f.setTranslationPending();
+    let sendCalls = 0;
+    await processDelivery(f.id, {
+      workerEnabled,
+      api: async () => {
+        sendCalls += 1;
+        return { message_id: 914 };
+      },
+      translate: async () => { throw new Error("translation provider unavailable"); },
+    });
+    const state = await f.state();
+    assert.equal(sendCalls, 0);
+    assert.equal(state.status, "retrying");
+    assert.equal(state.translation_status, "pending_translation");
+    assert.match(state.error, /translation provider unavailable/);
+  });
 });
 
 after(async () => { await pool.end(); });

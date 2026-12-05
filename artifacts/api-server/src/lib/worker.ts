@@ -7,6 +7,7 @@ import { logger } from "./logger";
 import { resolveWorkerHealth, type WorkerHeartbeat } from "./worker-health";
 import { normalizeRouteContentSettings, routeContentSettingsKey, routeAllowsMedia, isRouteMessageExcluded } from "./route-content";
 import { processPendingSignature, recordCompletedDeliverySignature, recoverInterruptedSignatures } from "./signature-worker";
+import { translateMessageToArabic } from "./translation";
 import type { PoolClient } from "@workspace/db";
 
 let loopBusy = false;
@@ -48,7 +49,12 @@ export async function getWorkerHealth() {
 export async function processDelivery(id: number, {
   api = botApi,
   workerEnabled = () => getSetting("worker_enabled", false),
-}: { api?: typeof botApi; workerEnabled?: () => Promise<boolean> } = {}) {
+  translate = translateMessageToArabic,
+}: {
+  api?: typeof botApi;
+  workerEnabled?: () => Promise<boolean>;
+  translate?: typeof translateMessageToArabic;
+} = {}) {
   const { rows } = await pool.query(`SELECT d.*,m.source_id,m.source_key,m.telegram_message_id,m.text,m.has_photo,m.media_kind,
       m.media_data,m.media_mime_type,m.media_filename,m.entities
     FROM message_deliveries d JOIN messages m ON m.id=d.message_id WHERE d.id=$1`, [id]);
@@ -124,12 +130,21 @@ export async function processDelivery(id: number, {
       plan = null;
     }
     if (!plan) {
+      const shouldTranslate = ["pending_translation", "translated_mymemory", "unchanged_arabic"].includes(delivery.translation_status);
+      const translation = shouldTranslate && routeContent.showText && delivery.text
+        ? await translate(delivery.message_id, delivery.text, delivery.entities ?? [])
+        : null;
+      const sourceText = translation?.text ?? delivery.text;
+      const sourceEntities = translation?.entities ?? delivery.entities;
+      const translationStatus = translation
+        ? translation.translated ? "translated_mymemory" : translation.sourceLanguage === "ar" ? "unchanged_arabic" : "not_needed"
+        : shouldTranslate ? "not_needed" : "not_requested";
       const composed = await compose(
         source,
         destination,
-        delivery.text,
+        sourceText,
         delivery.telegram_message_id,
-        delivery.entities,
+        sourceEntities,
         hideSourceLink,
         routeContent,
       );
@@ -149,7 +164,9 @@ export async function processDelivery(id: number, {
         return;
       }
       plan = plan.map((part) => ({ ...part, hideSourceLink, removeLinks, linkPolicyVersion: CURRENT_LINK_POLICY_VERSION, contentSettingsHash }));
-      await pool.query("UPDATE message_deliveries SET rendered_text=$2,translation_status='not_requested',send_plan=$3 WHERE id=$1", [id, composed.text, JSON.stringify(plan)]);
+      await pool.query("UPDATE message_deliveries SET rendered_text=$2,translation_status=$3,send_plan=$4 WHERE id=$1", [
+        id, composed.text, translationStatus, JSON.stringify(plan),
+      ]);
     }
     if (!plan.length) throw new Error("لا توجد رسالة نصية أو صورة قابلة للنشر");
     for (let index = sentIds.length; index < plan.length; index++) {

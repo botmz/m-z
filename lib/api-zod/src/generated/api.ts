@@ -941,7 +941,8 @@ export const GetSettingsResponse = zod.object({
   "marketInterval": zod.number().int().min(getSettingsResponseMarketIntervalMin).max(getSettingsResponseMarketIntervalMax),
   "marketStaleMinutes": zod.number().int().min(1).max(getSettingsResponseMarketStaleMinutesMax),
   "timezone": zod.string().default(getSettingsResponseTimezoneDefault),
-  "maxAttempts": zod.number().int().min(1).max(getSettingsResponseMaxAttemptsMax)
+  "maxAttempts": zod.number().int().min(1).max(getSettingsResponseMaxAttemptsMax),
+  "translationEnabled": zod.boolean().optional()
 })
 
 
@@ -959,7 +960,8 @@ export const SaveSettingsBody = zod.object({
   "marketInterval": zod.number().int().min(saveSettingsBodyMarketIntervalMin).max(saveSettingsBodyMarketIntervalMax),
   "marketStaleMinutes": zod.number().int().min(1).max(saveSettingsBodyMarketStaleMinutesMax),
   "timezone": zod.string().default(saveSettingsBodyTimezoneDefault),
-  "maxAttempts": zod.number().int().min(1).max(saveSettingsBodyMaxAttemptsMax)
+  "maxAttempts": zod.number().int().min(1).max(saveSettingsBodyMaxAttemptsMax),
+  "translationEnabled": zod.boolean().optional()
 })
 
 export const saveSettingsResponseMarketIntervalMin = 60;
@@ -976,7 +978,23 @@ export const SaveSettingsResponse = zod.object({
   "marketInterval": zod.number().int().min(saveSettingsResponseMarketIntervalMin).max(saveSettingsResponseMarketIntervalMax),
   "marketStaleMinutes": zod.number().int().min(1).max(saveSettingsResponseMarketStaleMinutesMax),
   "timezone": zod.string().default(saveSettingsResponseTimezoneDefault),
-  "maxAttempts": zod.number().int().min(1).max(saveSettingsResponseMaxAttemptsMax)
+  "maxAttempts": zod.number().int().min(1).max(saveSettingsResponseMaxAttemptsMax),
+  "translationEnabled": zod.boolean().optional()
+})
+
+
+export const testArabicTranslationBodyTextMax = 4096;
+
+
+
+export const TestArabicTranslationBody = zod.object({
+  "text": zod.string().min(1).max(testArabicTranslationBodyTextMax)
+})
+
+export const TestArabicTranslationResponse = zod.object({
+  "translatedText": zod.string(),
+  "sourceLanguage": zod.string(),
+  "translated": zod.boolean()
 })
 
 

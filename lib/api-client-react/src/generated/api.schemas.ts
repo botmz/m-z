@@ -574,6 +574,21 @@ export interface Settings {
      * @maximum 10
      */
   maxAttempts: number;
+  translationEnabled?: boolean;
+}
+
+export interface TranslationTestInput {
+  /**
+     * @minLength 1
+     * @maxLength 4096
+     */
+  text: string;
+}
+
+export interface TranslationTestResponse {
+  translatedText: string;
+  sourceLanguage: string;
+  translated: boolean;
 }
 
 export type MarketQuoteDirection = typeof MarketQuoteDirection[keyof typeof MarketQuoteDirection];

@@ -2,9 +2,9 @@ import { Router, type IRouter } from "express";
 import {
   GetDashboardResponse, GetMessagesQueryParams, GetMessagesResponse, GetLogsQueryParams, GetLogsResponse,
   RetryMessageParams, SaveSettingsBody, GetSettingsResponse, GetMarketResponse,
-  SendPreviewMessageBody, SendPreviewMessageResponse, ControlWorkerBody, PreviewMessageBody, PreviewMessageResponse, GetServicesResponse,
+  SendPreviewMessageBody, SendPreviewMessageResponse, ControlWorkerBody, PreviewMessageBody, PreviewMessageResponse, GetServicesResponse, type Settings,
 } from "@workspace/api-zod";
-import { pool, channels, channel, messageHistory, logs, settings, setSetting, getSetting, audit, safeError } from "../../lib/store";
+import { pool, channels, channel, messageHistory, logs, settings, setSetting, getSetting, audit, safeError, defaults } from "../../lib/store";
 import { botState, testDestination } from "../../lib/telegram-bot";
 import { readerState, readerStatus, beginQr, qrState, submitQrPassword } from "../../lib/telegram-reader";
 import { control, getWorkerHealth } from "../../lib/worker";
@@ -15,6 +15,9 @@ import { sendManualMessage } from "../../lib/telegram-manual-send";
 import { createTelegramQrRouter } from "./telegram-qr";
 
 export const operationsRouter: IRouter = Router();
+export function mergeSettings(existing: Record<string, unknown>, input: Partial<Settings>): Settings {
+  return { ...defaults, ...existing, ...input } as Settings;
+}
 operationsRouter.use(createTelegramQrRouter({
   getState: () => qrState,
   submitPassword: submitQrPassword,
@@ -69,9 +72,10 @@ operationsRouter.put("/settings", async (req, res) => {
   try { new Intl.DateTimeFormat("ar", { timeZone: input.timezone }); }
   catch { res.status(400).json({ error: "المنطقة الزمنية غير صالحة" }); return; }
   const storedSettings = await getSetting<Record<string, unknown>>("settings", {});
-  await setSetting("settings", { ...storedSettings, ...input });
+  const mergedSettings = mergeSettings(storedSettings, input);
+  await setSetting("settings", mergedSettings);
   await audit("info", "settings", "تم تحديث الإعدادات العامة");
-  res.json(GetSettingsResponse.parse(input));
+  res.json(GetSettingsResponse.parse(mergedSettings));
 });
 operationsRouter.get("/market", async (_req, res) => { res.json(GetMarketResponse.parse(await marketQuotes())); });
 operationsRouter.post("/market", async (_req, res) => { res.json(await refreshPrices()); });

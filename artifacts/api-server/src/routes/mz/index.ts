@@ -6,6 +6,7 @@ import { channelRouter } from "./channels";
 import { operationsRouter } from "./operations";
 import { scheduledMessagesRouter } from "./scheduled-messages";
 import { periodicSignaturesRouter } from "./periodic-signatures";
+import { translationRouter } from "./translation";
 import { requireAuth, sameOrigin } from "../../lib/auth";
 import { safeError } from "../../lib/store";
 
@@ -19,6 +20,7 @@ router.use(channelRouter);
 router.use(operationsRouter);
 router.use(scheduledMessagesRouter);
 router.use(periodicSignaturesRouter);
+router.use(translationRouter);
 const errorHandler: ErrorRequestHandler = (error, req, res, _next) => {
   if (error instanceof ZodError || error?.name === "ZodError") {
     res.status(400).json({ error: "البيانات غير مكتملة أو غير صالحة؛ راجع الحقول المطلوبة" }); return;

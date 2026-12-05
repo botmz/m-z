@@ -50,7 +50,9 @@ import type {
   Settings,
   SourceRoutingInput,
   TelegramQrPasswordInput,
-  TestInput
+  TestInput,
+  TranslationTestInput,
+  TranslationTestResponse
 } from './api.schemas';
 
 import { customFetch } from '../custom-fetch';
@@ -2438,6 +2440,88 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
         TContext
       > => {
       return useMutation(getSaveSettingsMutationOptions(options));
+    }
+
+export const getTestArabicTranslationUrl = () => {
+
+
+
+
+  return `/api/mz/translation/test`
+}
+
+export const testArabicTranslation = async (translationTestInput: TranslationTestInput, options?: Parameters<typeof customFetch>[1]): Promise<TranslationTestResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return customFetch<TranslationTestResponse>(getTestArabicTranslationUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(translationTestInput)
+  }
+);}
+
+
+
+
+
+export const getTestArabicTranslationMutationKey = () => ['testArabicTranslation'] as const;
+
+export const getTestArabicTranslationMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof testArabicTranslation>>, TError,TestArabicTranslationMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof testArabicTranslation>>, TError,TestArabicTranslationMutationVariables, TContext> => {
+
+const mutationKey = getTestArabicTranslationMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof testArabicTranslation>>, TestArabicTranslationMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  testArabicTranslation(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type TestArabicTranslationMutationResult = NonNullable<Awaited<ReturnType<typeof testArabicTranslation>>>
+    export type TestArabicTranslationMutationBody = BodyType<TranslationTestInput>
+    export type TestArabicTranslationMutationError = ErrorType<unknown>
+    export type TestArabicTranslationMutationVariables = {data: BodyType<TranslationTestInput>}
+
+    export const useTestArabicTranslation = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof testArabicTranslation>>, TError,TestArabicTranslationMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof testArabicTranslation>>,
+        TError,
+        TestArabicTranslationMutationVariables,
+        TContext
+      > => {
+      return useMutation(getTestArabicTranslationMutationOptions(options));
     }
 
 export const getGetMarketUrl = () => {
