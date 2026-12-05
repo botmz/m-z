@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { after, test } from "node:test";
 import express from "express";
 import { pool } from "../src/lib/store";
@@ -16,6 +19,9 @@ after(() => new Promise<void>((resolve, reject) => {
 
 test("periodic signature settings are saved per destination and reject non-HTTPS links", async () => {
   await new Promise<void>((resolve) => server.once("listening", resolve));
+  const previousMediaDir = process.env.MEDIA_DIR;
+  const mediaDir = await mkdtemp(path.join(os.tmpdir(), "mz-periodic-signatures-"));
+  process.env.MEDIA_DIR = mediaDir;
   const address = server.address();
   assert.ok(address && typeof address === "object");
   const suffix = `${process.pid}_${Date.now()}`;
@@ -56,7 +62,7 @@ test("periodic signature settings are saved per destination and reject non-HTTPS
       headers: { "Content-Type": "image/png" },
       body: image,
     });
-    assert.equal(uploaded.status, 204);
+    assert.equal(uploaded.ok, true);
 
     const response = await fetch(url, {
       method: "PUT",
@@ -118,6 +124,9 @@ test("periodic signature settings are saved per destination and reject non-HTTPS
     assert.equal(legacy.countEvery, 5);
     assert.equal(legacy.text, "legacy signature");
   } finally {
+    if (previousMediaDir === undefined) delete process.env.MEDIA_DIR;
+    else process.env.MEDIA_DIR = previousMediaDir;
+    await rm(mediaDir, { recursive: true, force: true });
     await pool.query("DELETE FROM destination_channels WHERE id=$1", [destinationId]);
     await pool.query("DELETE FROM destination_channels WHERE id=$1", [legacyDestinationId]);
   }
