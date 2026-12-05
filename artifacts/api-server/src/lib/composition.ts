@@ -1,5 +1,5 @@
 import { marketQuotes } from "./market";
-import { settings, type Channel } from "./store";
+import type { Channel } from "./store";
 import { containsVisibleUrl, removeSourceReferences, removeTextLinks, type TelegramTextEntity } from "./source-reference";
 import { normalizeRouteContentSettings, type RouteContentSettings } from "./route-content";
 
@@ -28,7 +28,6 @@ export function acceptsMessage(
   source: Channel,
   text: string,
   hasMedia: boolean,
-  entities: Array<{ className?: string; url?: string }> = [],
 ) {
   if (!source.enabled) return false;
   if (isBotTestMessage(text)) return false;
@@ -78,7 +77,6 @@ export async function compose(
   const prefix: string[] = [];
   if (!source.enabled || !destination.enabled) warnings.push("القناة معطلة؛ المعاينة لا تعني السماح بالإرسال");
   if (destination.marketEnabled && content.showMarketPrices) {
-    const config = await settings();
     const prices = await marketQuotesProvider();
     const order = destination.marketOrder === "bitcoinFirst" ? ["BTC/USD", "XAU/USD"] : ["XAU/USD", "BTC/USD"];
     for (const symbol of order) {

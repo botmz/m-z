@@ -1,5 +1,5 @@
 import { Link } from 'wouter';
-import { ArrowLeft, BookOpen, Download, X } from 'lucide-react';
+import { BookOpen, Download, X } from 'lucide-react';
 import { Logo } from '@/components/mz-ui';
 import guideMarkdown from '../../docs/README-ar.md?raw';
 

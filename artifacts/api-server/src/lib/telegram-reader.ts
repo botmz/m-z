@@ -158,7 +158,7 @@ export async function ingest(source: Channel, message: Api.Message) {
   const originalEntities = (message.entities ?? []).map((e: any) => ({ className: e.className, offset: e.offset, length: e.length, url: e.url }));
   const mediaKind = sendableMediaKind(message);
   const hasMedia = Boolean(mediaKind);
-  if (!acceptsMessage(source, originalText, hasMedia, originalEntities)) return;
+  if (!acceptsMessage(source, originalText, hasMedia)) return;
   const media = mediaKind && source.mediaMode !== "textOnly" ? await downloadMessageMedia(message) : undefined;
   const connection = await pool.connect();
   try {

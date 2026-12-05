@@ -72,7 +72,7 @@ test("source link-removal option keeps linked messages instead of skipping them"
   assert(!containsLink("Email owner@example.com"));
   assert(!containsLink("BTC/USD reached 80,000"));
   assert(acceptsMessage(sourceWithLinkFilter, "Trade setup https://example.com", false));
-  assert(acceptsMessage(sourceWithLinkFilter, "More information", false, [{ className: "MessageEntityTextUrl", url: "https://example.com" }]));
+  assert(acceptsMessage(sourceWithLinkFilter, "More information", false));
   assert(acceptsMessage(sourceWithLinkFilter, "Trade setup without a link", false));
   assert(acceptsMessage(source, "Trade setup https://example.com", false));
 });
