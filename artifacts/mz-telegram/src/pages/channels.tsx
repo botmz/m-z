@@ -7,7 +7,6 @@ import {
 } from '@workspace/api-client-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import {
@@ -16,8 +15,8 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Empty, ErrorBox, Field, PageHeader, Panel, RowsSkeleton, Sel, StatusBadge } from '@/components/mz-ui';
 import {
-  channelToInput, defaultChannel, filterLabels, formatLabels, mediaLabels, sourceMediaLabels, orderLabels,
-  reportError, reportResult, staleLabels,
+  channelToInput, defaultChannel, filterLabels, formatLabels, mediaLabels, sourceMediaLabels,
+  reportError, reportResult,
 } from '@/lib/mz';
 import { useFmt } from '@/lib/use-fmt';
 import { Link } from 'wouter';
@@ -191,25 +190,6 @@ function ChannelForm({
             <>
               <Field label="الصيغة"><Sel value={f.format} onChange={(e) => set('format', e.target.value as ChannelInput['format'])} options={opts(formatLabels)} data-testid="select-format" /></Field>
               <Field label="الوسائط"><Sel value={f.mediaMode} onChange={(e) => set('mediaMode', e.target.value as ChannelInput['mediaMode'])} options={opts(mediaLabels)} /></Field>
-              <div className="sm:col-span-2"><Toggle id="market" label="إرفاق أسعار السوق" checked={f.marketEnabled} onChange={(v) => set('marketEnabled', v)} /></div>
-              <div className="sm:col-span-2"><Toggle id="signature-enabled" label="إضافة التوقيع الثابت بعد الرسالة" checked={f.signatureEnabled} onChange={(v) => set('signatureEnabled', v)} /></div>
-              {f.marketEnabled && (
-                <>
-                  <Toggle id="gold" label="إظهار الذهب" checked={f.showGold} onChange={(v) => set('showGold', v)} />
-                  <Toggle id="btc" label="إظهار البتكوين" checked={f.showBitcoin} onChange={(v) => set('showBitcoin', v)} />
-                  <Field label="ترتيب الأسعار"><Sel value={f.marketOrder} onChange={(e) => set('marketOrder', e.target.value as ChannelInput['marketOrder'])} options={opts(orderLabels)} /></Field>
-                  <Field label="الأسعار القديمة"><Sel value={f.stalePolicy} onChange={(e) => set('stalePolicy', e.target.value as ChannelInput['stalePolicy'])} options={opts(staleLabels)} /></Field>
-                </>
-              )}
-            </>
-          )}
-          {!src && (
-            <>
-              <Field label="بادئة الرسالة" className="sm:col-span-2"><Textarea rows={2} maxLength={1000} value={f.prefix} onChange={(e) => set('prefix', e.target.value)} data-testid="input-prefix" /></Field>
-              <Field label="نص التوقيع الثابت" className="sm:col-span-2">
-                <Textarea rows={2} maxLength={1000} value={f.suffix} onChange={(e) => set('suffix', e.target.value)} data-testid="input-suffix" />
-                <p className="mt-1 text-xs text-muted-foreground">يُضاف بعد محتوى الرسالة إلى هذه الوجهة فقط عند تفعيل التوقيع.</p>
-              </Field>
             </>
           )}
         </div>
