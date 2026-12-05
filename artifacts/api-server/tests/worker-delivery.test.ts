@@ -541,6 +541,40 @@ test("newly queued English messages are translated before any Telegram send", as
   });
 });
 
+test("the worker's real MyMemory adapter translates and caches text before sending", async () => {
+  await fixture("The delivery is ready", async (f) => {
+    await f.setTranslationPending();
+    const originalFetch = globalThis.fetch;
+    const events: string[] = [];
+    let sentText = "";
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const requestUrl = new URL(input instanceof Request ? input.url : String(input));
+      assert.equal(requestUrl.searchParams.get("q"), "The delivery is ready");
+      assert.equal(requestUrl.searchParams.get("langpair"), "autodetect|ar");
+      events.push("translate");
+      return new Response(JSON.stringify({
+        responseStatus: 200,
+        responseData: { translatedText: "الرسالة جاهزة للإرسال", detectedLanguage: "en" },
+      }), { status: 200, headers: { "Content-Type": "application/json" } });
+    }) as typeof fetch;
+    try {
+      await processDelivery(f.id, {
+        workerEnabled,
+        api: async (_method: string, body: any) => {
+          events.push("send");
+          sentText = body.text;
+          return { message_id: 916 };
+        },
+      });
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+    assert.deepEqual(events, ["translate", "send"]);
+    assert.equal(sentText, "الرسالة جاهزة للإرسال");
+    assert.equal((await f.state()).translation_status, "translated_mymemory");
+  });
+});
+
 test("newly queued Arabic messages are passed through unchanged", async () => {
   await fixture("نص عربي يبقى كما هو", async (f) => {
     await f.setTranslationPending();
