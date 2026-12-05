@@ -282,6 +282,22 @@ export default function PeriodicSignaturesPage() {
   }, []);
 
   const updateRow = (id: number, patch: Partial<PeriodicSignatureSetting>) => {
+    if (patch.enabled === true) {
+      const row = rowsRef.current.find((candidate) => candidate.destinationId === id);
+      const hasContent = Boolean(
+        row?.text.trim() ||
+        row?.photoObjectPath ||
+        row?.linkUrl?.trim(),
+      );
+      if (!hasContent) {
+        setSelectedDestinationId(id);
+        setSaveMessage('');
+        setPageError(
+          `أضف نصاً أو صورة أو رابطاً إلى «${row?.destinationName ?? row?.destinationUsername ?? "الوجهة"}» ثم احفظ قبل تفعيل التوقيع الدوري.`,
+        );
+        return;
+      }
+    }
     editVersionRef.current += 1;
     setRows((current) => current.map((row) => row.destinationId === id ? { ...row, ...patch } : row));
     setDirtyDestinationIds((current) => new Set(current).add(id));
