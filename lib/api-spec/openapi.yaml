@@ -372,6 +372,14 @@ paths:
               schema:
                 type: array
                 items: { $ref: '#/components/schemas/LogEntry' }
+    delete:
+      operationId: clearLogs
+      responses:
+        '200':
+          description: Stored audit events cleared
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ActionResult' }
   /mz/settings:
     get:
       operationId: getSettings

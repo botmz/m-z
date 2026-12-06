@@ -2,9 +2,9 @@ import { Router, type IRouter } from "express";
 import {
   GetDashboardResponse, GetMessagesQueryParams, GetMessagesResponse, GetLogsQueryParams, GetLogsResponse,
   RetryMessageParams, SaveSettingsBody, GetSettingsResponse, GetMarketResponse,
-  SendPreviewMessageBody, SendPreviewMessageResponse, ControlWorkerBody, PreviewMessageBody, PreviewMessageResponse, GetServicesResponse, type Settings,
+  SendPreviewMessageBody, SendPreviewMessageResponse, ControlWorkerBody, PreviewMessageBody, PreviewMessageResponse, GetServicesResponse, type ActionResult, type Settings,
 } from "@workspace/api-zod";
-import { pool, channels, channel, messageHistory, logs, settings, setSetting, getSetting, audit, safeError, defaults } from "../../lib/store";
+import { pool, channels, channel, messageHistory, logs, clearAuditLogs, settings, setSetting, getSetting, audit, safeError, defaults } from "../../lib/store";
 import { botState, testDestination } from "../../lib/telegram-bot";
 import { readerState, readerStatus, beginQr, qrState, submitQrPassword } from "../../lib/telegram-reader";
 import { control, getWorkerHealth } from "../../lib/worker";
@@ -65,6 +65,24 @@ operationsRouter.get("/logs", async (req, res) => {
   const q = GetLogsQueryParams.parse(req.query);
   await getWorkerHealth();
   res.json(GetLogsResponse.parse(await logs(q.search, q.level === "warn" ? "warning" : q.level)));
+});
+operationsRouter.delete("/logs", async (_req, res): Promise<void> => {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const deletedCount = await clearAuditLogs(client);
+    await client.query("COMMIT");
+    const result: ActionResult = {
+      ok: true,
+      message: `تم تفريغ السجل وحذف ${deletedCount} حدثًا. بقي حدث واحد لتوثيق العملية.`,
+    };
+    res.json(result);
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
 });
 operationsRouter.get("/settings", async (_req, res) => { res.json(GetSettingsResponse.parse(await settings())); });
 operationsRouter.put("/settings", async (req, res) => {

@@ -2289,6 +2289,74 @@ export function useGetLogs<TData = Awaited<ReturnType<typeof getLogs>>, TError =
 
 
 
+export const getClearLogsUrl = () => {
+
+
+
+
+  return `/api/mz/logs`
+}
+
+export const clearLogs = async ( options?: Parameters<typeof customFetch>[1]): Promise<ActionResult> => {
+
+  return customFetch<ActionResult>(getClearLogsUrl(),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getClearLogsMutationKey = () => ['clearLogs'] as const;
+
+export const getClearLogsMutationOptions = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof clearLogs>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof clearLogs>>, TError,void, TContext> => {
+
+const mutationKey = getClearLogsMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof clearLogs>>, void> = () => {
+
+
+          return  clearLogs(requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ClearLogsMutationResult = NonNullable<Awaited<ReturnType<typeof clearLogs>>>
+
+    export type ClearLogsMutationError = ErrorType<unknown>
+
+
+    export const useClearLogs = <TError = ErrorType<unknown>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof clearLogs>>, TError,void, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof clearLogs>>,
+        TError,
+        void,
+        TContext
+      > => {
+      return useMutation(getClearLogsMutationOptions(options));
+    }
+
 export const getGetSettingsUrl = () => {
 
 

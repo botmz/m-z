@@ -927,6 +927,12 @@ export const GetLogsResponseItem = zod.object({
 export const GetLogsResponse = zod.array(GetLogsResponseItem)
 
 
+export const ClearLogsResponse = zod.object({
+  "ok": zod.boolean(),
+  "message": zod.string()
+})
+
+
 export const getSettingsResponseMarketIntervalMin = 60;
 export const getSettingsResponseMarketIntervalMax = 86400;
 

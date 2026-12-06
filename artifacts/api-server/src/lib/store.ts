@@ -1,4 +1,5 @@
 import { pool } from "@workspace/db";
+import type { PoolClient } from "@workspace/db";
 import type { ChannelInput, Settings } from "@workspace/api-zod";
 
 export { pool };
@@ -35,6 +36,15 @@ export function safeError(error: unknown): string {
 }
 export async function audit(level: string, category: string, message: string) {
   await pool.query("INSERT INTO audit_logs(level,category,message) VALUES($1,$2,$3)", [level, category, safeError(new Error(message))]);
+}
+export async function clearAuditLogs(client: Pick<PoolClient, "query">): Promise<number> {
+  const deleted = await client.query("DELETE FROM audit_logs");
+  const deletedCount = deleted.rowCount ?? 0;
+  await client.query(
+    "INSERT INTO audit_logs(level,category,message) VALUES($1,$2,$3)",
+    ["info", "logs", `تم تفريغ السجل؛ أزيل ${deletedCount} حدثًا`],
+  );
+  return deletedCount;
 }
 export type Channel = ChannelInput & {
   id: number; status: string; lastError: string | null; lastMessageAt: string | null; createdAt: string;
