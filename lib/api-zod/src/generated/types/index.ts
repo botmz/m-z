@@ -19,6 +19,7 @@ export * from './channelInputStalePolicy';
 export * from './controlInput';
 export * from './controlInputAction';
 export * from './dashboard';
+export * from './errorResponse';
 export * from './getLogsParams';
 export * from './getMessagesParams';
 export * from './healthStatus';

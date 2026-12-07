@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import express from "express";
 import { createTranslationRouter } from "../src/routes/mz/translation";
-import { translateToArabic } from "../src/lib/translation";
+import { TranslationProviderError, translateToArabic } from "../src/lib/translation";
 
 function mockResponse(translatedText: string, detectedLanguage = "en") {
   return new Response(JSON.stringify({
@@ -91,7 +91,37 @@ test("quota or provider errors fail closed without returning the source text", a
       responseDetails: "daily quota limit reached",
       responseData: { translatedText: "" },
     }), { status: 200, headers: { "Content-Type": "application/json" } })),
-    /بلغت خدمة الترجمة المجانية/,
+    (error) => error instanceof TranslationProviderError &&
+      error.reason === "quota" &&
+      !error.message.includes("English text"),
+  );
+});
+
+test("provider HTTP failures expose a safe status without exposing message text", async () => {
+  await assert.rejects(
+    translateToArabic("Private English message", [], async () => new Response("forbidden", { status: 403 })),
+    (error) => error instanceof TranslationProviderError &&
+      error.reason === "provider" &&
+      error.providerStatus === 403 &&
+      error.message.includes("403") &&
+      !error.message.includes("Private English message"),
+  );
+  await assert.rejects(
+    translateToArabic("Private English message", [], async () => new Response("limited", { status: 429 })),
+    (error) => error instanceof TranslationProviderError &&
+      error.reason === "rate_limit" &&
+      !error.message.includes("Private English message"),
+  );
+});
+
+test("translation provider timeouts are identified without returning source text", async () => {
+  await assert.rejects(
+    translateToArabic("Private English message", [], async () => {
+      throw Object.assign(new Error("timed out"), { name: "TimeoutError" });
+    }),
+    (error) => error instanceof TranslationProviderError &&
+      error.reason === "timeout" &&
+      !error.message.includes("Private English message"),
   );
 });
 
@@ -118,6 +148,31 @@ test("translation test endpoint uses the validated preview response", async () =
       translatedText: "ترجمة: Hello",
       sourceLanguage: "en",
       translated: true,
+    });
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+});
+
+test("translation test endpoint returns the provider's safe diagnostic", async () => {
+  const app = express();
+  app.use(express.json(), createTranslationRouter(async () => {
+    throw new TranslationProviderError("rate_limit", 429);
+  }));
+  const server = app.listen(0, "127.0.0.1");
+  await new Promise<void>((resolve) => server.once("listening", resolve));
+  const address = server.address();
+  assert(address && typeof address !== "string");
+  try {
+    const response = await fetch(`http://127.0.0.1:${address.port}/translation/test`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: "Private English message" }),
+    });
+    assert.equal(response.status, 502);
+    assert.deepEqual(await response.json(), {
+      error: "خدمة MyMemory ترفض الطلبات مؤقتًا (HTTP 429)؛ لم تُرسل الرسالة دون ترجمة.",
     });
   } finally {
     server.closeAllConnections();

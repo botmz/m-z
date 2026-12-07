@@ -591,6 +591,10 @@ export interface TranslationTestResponse {
   translated: boolean;
 }
 
+export interface ErrorResponse {
+  error: string;
+}
+
 export type MarketQuoteDirection = typeof MarketQuoteDirection[keyof typeof MarketQuoteDirection];
 
 

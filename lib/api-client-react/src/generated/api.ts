@@ -25,6 +25,7 @@ import type {
   ChannelInput,
   ControlInput,
   Dashboard,
+  ErrorResponse,
   GetLogsParams,
   GetMessagesParams,
   HealthStatus,
@@ -2549,7 +2550,7 @@ return customFetch<TranslationTestResponse>(getTestArabicTranslationUrl(),
 
 export const getTestArabicTranslationMutationKey = () => ['testArabicTranslation'] as const;
 
-export const getTestArabicTranslationMutationOptions = <TError = ErrorType<unknown>,
+export const getTestArabicTranslationMutationOptions = <TError = ErrorType<ErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof testArabicTranslation>>, TError,TestArabicTranslationMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof testArabicTranslation>>, TError,TestArabicTranslationMutationVariables, TContext> => {
 
@@ -2578,10 +2579,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type TestArabicTranslationMutationResult = NonNullable<Awaited<ReturnType<typeof testArabicTranslation>>>
     export type TestArabicTranslationMutationBody = BodyType<TranslationTestInput>
-    export type TestArabicTranslationMutationError = ErrorType<unknown>
+    export type TestArabicTranslationMutationError = ErrorType<ErrorResponse>
     export type TestArabicTranslationMutationVariables = {data: BodyType<TranslationTestInput>}
 
-    export const useTestArabicTranslation = <TError = ErrorType<unknown>,
+    export const useTestArabicTranslation = <TError = ErrorType<ErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof testArabicTranslation>>, TError,TestArabicTranslationMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof testArabicTranslation>>,

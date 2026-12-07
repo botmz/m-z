@@ -416,6 +416,11 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/TranslationTestResponse' }
+        '502':
+          description: The translation provider could not return a valid Arabic translation
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
   /mz/market:
     get:
       operationId: getMarket
@@ -876,6 +881,11 @@ components:
         translatedText: { type: string }
         sourceLanguage: { type: string }
         translated: { type: boolean }
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
     MarketQuote:
       type: object
       required: [symbol, price, previousPrice, direction, provider, updatedAt, stale]

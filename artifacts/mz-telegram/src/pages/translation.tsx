@@ -3,6 +3,7 @@ import { ArrowLeftRight, Check, Languages, ShieldAlert, Sparkles } from 'lucide-
 import { useTestArabicTranslation } from '@workspace/api-client-react';
 import { Button } from '@/components/ui/button';
 import { ErrorBox, PageHeader, Panel, RowsSkeleton } from '@/components/mz-ui';
+import { errMsg } from '@/lib/mz';
 import { useSettingsSave } from '@/lib/use-settings-save';
 
 const SAMPLE_TEXT = 'Gold prices rose after the latest market update.';
@@ -142,7 +143,7 @@ export default function TranslationPage() {
                   <div className="min-w-0 flex-1">
                     <p className="font-bold text-destructive">تعذرت معاينة الترجمة</p>
                     <p className="mt-1 text-sm leading-6 text-muted-foreground">
-                      لم تكتمل المعاينة. عند التفعيل، لن تُرسل الرسالة إذا فشلت الترجمة.
+                      {errMsg(translationTest.error)}
                     </p>
                     <Button type="button" variant="outline" size="sm" className="mt-3" onClick={runPreview} disabled={translationTest.isPending}>
                       إعادة المحاولة

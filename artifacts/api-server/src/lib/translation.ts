@@ -28,11 +28,55 @@ export type TranslationResult = {
 type ProviderTranslation = { text: string; sourceLanguage: string; translated: boolean };
 type FetchLike = typeof fetch;
 
-function providerError(detail?: string): Error {
-  if (detail && /limit|quota|too many|slow down|rate/i.test(detail)) {
-    return new Error("بلغت خدمة الترجمة المجانية حد الاستخدام؛ لم تُرسل الرسالة دون ترجمة.");
+export type TranslationProviderFailureReason =
+  | "quota"
+  | "rate_limit"
+  | "http"
+  | "provider"
+  | "timeout"
+  | "network"
+  | "invalid_response"
+  | "empty_translation"
+  | "language_detection";
+
+export class TranslationProviderError extends Error {
+  constructor(
+    readonly reason: TranslationProviderFailureReason,
+    readonly providerStatus?: number,
+  ) {
+    super(translationFailureMessage(reason, providerStatus));
+    this.name = "TranslationProviderError";
   }
-  return new Error("تعذرت ترجمة الرسالة إلى العربية؛ لم تُرسل الرسالة دون ترجمة.");
+}
+
+function translationFailureMessage(reason: TranslationProviderFailureReason, status?: number): string {
+  switch (reason) {
+    case "quota":
+      return "بلغت خدمة MyMemory حد الاستخدام المجاني؛ لم تُرسل الرسالة دون ترجمة.";
+    case "rate_limit":
+      return "خدمة MyMemory ترفض الطلبات مؤقتًا (HTTP 429)؛ لم تُرسل الرسالة دون ترجمة.";
+    case "http":
+      return `ردت خدمة MyMemory برمز HTTP ${status ?? "غير معروف"}؛ لم تُرسل الرسالة دون ترجمة.`;
+    case "provider":
+      return `رفضت خدمة MyMemory الطلب${status ? ` (الحالة ${status})` : ""}؛ لم تُرسل الرسالة دون ترجمة.`;
+    case "timeout":
+      return "انتهت مهلة الاتصال بخدمة MyMemory؛ لم تُرسل الرسالة دون ترجمة.";
+    case "network":
+      return "تعذر الاتصال بخدمة MyMemory؛ لم تُرسل الرسالة دون ترجمة.";
+    case "invalid_response":
+      return "أعادت خدمة MyMemory استجابة غير صالحة؛ لم تُرسل الرسالة دون ترجمة.";
+    case "empty_translation":
+      return "أعادت خدمة MyMemory ترجمة فارغة؛ لم تُرسل الرسالة دون ترجمة.";
+    case "language_detection":
+      return "تعذر التحقق من لغة الرسالة بأمان؛ لم تُرسل الرسالة دون ترجمة.";
+  }
+}
+
+function providerErrorFromDetail(detail?: string): TranslationProviderError {
+  if (detail && /limit|quota|too many|slow down|rate/i.test(detail)) {
+    return new TranslationProviderError("quota");
+  }
+  return new TranslationProviderError("provider");
 }
 
 async function requestMyMemory(text: string, fetcher: FetchLike): Promise<ProviderTranslation> {
@@ -43,10 +87,15 @@ async function requestMyMemory(text: string, fetcher: FetchLike): Promise<Provid
   let response: Response;
   try {
     response = await fetcher(url, { signal: AbortSignal.timeout(10_000), headers: { Accept: "application/json" } });
-  } catch {
-    throw providerError();
+  } catch (error) {
+    const name = error instanceof Error ? error.name : "";
+    throw new TranslationProviderError(name === "TimeoutError" || name === "AbortError" ? "timeout" : "network");
   }
-  if (!response.ok) throw providerError(`HTTP ${response.status}`);
+  if (!response.ok) {
+    if (response.status === 429) throw new TranslationProviderError("rate_limit", response.status);
+    if (response.status === 403) throw new TranslationProviderError("provider", response.status);
+    throw new TranslationProviderError("http", response.status);
+  }
 
   let result: {
     responseStatus?: number | string;
@@ -56,19 +105,23 @@ async function requestMyMemory(text: string, fetcher: FetchLike): Promise<Provid
   try {
     result = await response.json() as typeof result;
   } catch {
-    throw providerError();
+    throw new TranslationProviderError("invalid_response");
   }
-  if (Number(result.responseStatus) !== 200 || typeof result.responseData?.translatedText !== "string") {
-    throw providerError(result.responseDetails ?? result.responseData?.translatedText);
+  if (Number(result.responseStatus) !== 200) {
+    if (Number(result.responseStatus) === 429) throw new TranslationProviderError("rate_limit", 429);
+    throw providerErrorFromDetail(result.responseDetails);
+  }
+  if (typeof result.responseData?.translatedText !== "string") {
+    throw new TranslationProviderError("invalid_response");
   }
 
   const sourceLanguage = result.responseData.detectedLanguage?.toLowerCase() ?? "unknown";
   if (sourceLanguage === "ar" || sourceLanguage.startsWith("ar-")) {
-    if (!isArabicText(text)) throw providerError("mixed language detected as Arabic");
+    if (!isArabicText(text)) throw new TranslationProviderError("language_detection");
     return { text, sourceLanguage: "ar", translated: false };
   }
   const translatedText = result.responseData.translatedText;
-  if (!translatedText.trim()) throw providerError();
+  if (!translatedText.trim()) throw new TranslationProviderError("empty_translation");
   return { text: translatedText, sourceLanguage, translated: true };
 }
 
