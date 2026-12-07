@@ -37,6 +37,30 @@ test("non-Arabic text uses automatic source detection and Arabic target", async 
   assert.equal(result.translated, true);
 });
 
+test("MyMemory receives a trimmed contact email only when configured", async () => {
+  const previousEmail = process.env.MYMEMORY_EMAIL;
+  let requestedUrl = "";
+  try {
+    process.env.MYMEMORY_EMAIL = "  contact@example.org  ";
+    await translateToArabic("Hello", [], async (input) => {
+      requestedUrl = String(input);
+      return mockResponse("مرحبا بالعالم");
+    });
+    assert.equal(new URL(requestedUrl).searchParams.get("de"), "contact@example.org");
+
+    delete process.env.MYMEMORY_EMAIL;
+    requestedUrl = "";
+    await translateToArabic("Hello", [], async (input) => {
+      requestedUrl = String(input);
+      return mockResponse("مرحبا بالعالم");
+    });
+    assert.equal(new URL(requestedUrl).searchParams.has("de"), false);
+  } finally {
+    if (previousEmail === undefined) delete process.env.MYMEMORY_EMAIL;
+    else process.env.MYMEMORY_EMAIL = previousEmail;
+  }
+});
+
 test("English lines translate while Arabic lines and source URLs stay unchanged", async () => {
   const requested: string[] = [];
   const result = await translateToArabic("مرحبا\nRead https://example.org/page now", [], async (input) => {
