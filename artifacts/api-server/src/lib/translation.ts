@@ -83,6 +83,9 @@ async function requestMyMemory(text: string, fetcher: FetchLike): Promise<Provid
   const url = new URL(MYMEMORY_URL);
   url.searchParams.set("q", text);
   url.searchParams.set("langpair", "autodetect|ar");
+  // A contact email raises MyMemory's free daily quota (anonymous IPs get a much smaller one).
+  const contactEmail = process.env.MYMEMORY_EMAIL?.trim();
+  if (contactEmail) url.searchParams.set("de", contactEmail);
 
   let response: Response;
   try {
