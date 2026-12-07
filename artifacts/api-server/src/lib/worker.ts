@@ -7,7 +7,7 @@ import { logger } from "./logger";
 import { resolveWorkerHealth, type WorkerHeartbeat } from "./worker-health";
 import { normalizeRouteContentSettings, routeContentSettingsKey, routeAllowsMedia, isRouteMessageExcluded } from "./route-content";
 import { processPendingSignature, recordCompletedDeliverySignature, recoverInterruptedSignatures } from "./signature-worker";
-import { translateMessageToArabic } from "./translation";
+import { translateMessageToArabic, TranslationProviderError } from "./translation";
 import type { PoolClient } from "@workspace/db";
 
 let loopBusy = false;
@@ -241,9 +241,16 @@ export async function processDelivery(id: number, {
     const ambiguous = e instanceof AmbiguousSendError || (attemptedSend && !(e instanceof TelegramApiError));
     const permanent = e instanceof TelegramApiError && [400, 401, 403, 404].includes(e.code);
     const held = e.held;
-    const status = ambiguous ? "unknown" : held ? "held" : permanent || delivery.attempts >= config.maxAttempts ? "failed" : "retrying";
+    const translationRateLimited = e instanceof TranslationProviderError &&
+      (e.reason === "rate_limit" || e.reason === "quota");
+    const status = ambiguous ? "unknown" : held ? "held" :
+      permanent || (!translationRateLimited && delivery.attempts >= config.maxAttempts) ? "failed" : "retrying";
     const floodDelay = e instanceof TelegramApiError ? e.retryAfter : typeof e.seconds === "number" ? e.seconds : 0;
-    const delay = floodDelay > 0 ? floodDelay + 1 : Math.min(3600, 15 * 2 ** Math.max(0, delivery.attempts - 1));
+    const delay = floodDelay > 0
+      ? floodDelay + 1
+      : translationRateLimited
+        ? Math.min(6 * 3600, 5 * 60 * 2 ** Math.min(10, Math.max(0, delivery.attempts - 1)))
+        : Math.min(3600, 15 * 2 ** Math.max(0, delivery.attempts - 1));
     if (floodDelay > 0) blockedUntil = Date.now() + delay * 1000;
     const error = ambiguous ? "حالة إرسال غير مؤكدة؛ لا إعادة تلقائية لتجنب التكرار. راجع القناة وسجل معرّفات الرسائل قبل التدخل اليدوي." : safeError(e);
     await pool.query(`UPDATE message_deliveries SET status=$2,error=$3,next_attempt_at=now()+$4*interval '1 second',

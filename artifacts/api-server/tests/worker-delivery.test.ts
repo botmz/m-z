@@ -4,6 +4,7 @@ import { pool } from "../src/lib/store";
 import { processDelivery } from "../src/lib/worker";
 import { processPendingSignature, recoverInterruptedSignatures } from "../src/lib/signature-worker";
 import { TelegramApiError } from "../src/lib/telegram-bot";
+import { TranslationProviderError } from "../src/lib/translation";
 import { normalizeRouteContentSettings, routeContentSettingsKey } from "../src/lib/route-content";
 import { createSendPlan, CURRENT_LINK_POLICY_VERSION } from "../src/lib/composition";
 import express from "express";
@@ -646,6 +647,28 @@ test("translation provider failure retries without sending the untranslated text
     assert.equal(state.status, "retrying");
     assert.equal(state.translation_status, "pending_translation");
     assert.match(state.error, /translation provider unavailable/);
+  });
+});
+
+test("MyMemory rate limits stay queued beyond the normal attempt limit with a long cooldown", async () => {
+  await fixture("English text that must be translated", async (f) => {
+    await f.setTranslationPending();
+    await pool.query("UPDATE message_deliveries SET attempts=20 WHERE id=$1", [f.id]);
+    let sendCalls = 0;
+    await processDelivery(f.id, {
+      workerEnabled,
+      api: async () => {
+        sendCalls += 1;
+        return { message_id: 915 };
+      },
+      translate: async () => { throw new TranslationProviderError("rate_limit", 429); },
+    });
+    const state = await f.state();
+    assert.equal(sendCalls, 0);
+    assert.equal(state.status, "retrying");
+    assert.equal(state.translation_status, "pending_translation");
+    assert.match(state.error, /HTTP 429/);
+    assert.ok(new Date(state.next_attempt_at).getTime() > Date.now() + 5 * 60 * 60 * 1000);
   });
 });
 
