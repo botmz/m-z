@@ -102,6 +102,12 @@ async function translateCachedChunk(text: string, translateChunk: ChunkTranslato
 
   const translation = (async () => {
     const translatedText = await translateChunk(text);
+    // A single token the model returns unchanged (ticker, symbol, acronym such as BTC/USDT, LONG, TP1)
+    // is not translatable; keep it as-is instead of failing the whole message.
+    if (translatedText === text && !/\s/u.test(text.trim())) {
+      rememberTranslation(key, translatedText);
+      return { text: translatedText, sourceLanguage: "en", translated: true };
+    }
     if (!translatedText.trim() || !arabicLetterPattern.test(translatedText)) {
       throw new TranslationEngineError("invalid_translation");
     }
