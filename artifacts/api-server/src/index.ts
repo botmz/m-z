@@ -7,6 +7,8 @@ import { fileURLToPath } from "node:url";
 import { startWorker, stopWorker } from "./lib/worker";
 import { startScheduledWorker, stopScheduledWorker } from "./lib/scheduled-worker";
 import { stopTranslationEngine } from "./lib/argos-translation";
+import { pool, safeError } from "./lib/store";
+import { bootstrapTranslationEnabledOnce } from "./lib/translation-bootstrap";
 
 const rawPort = process.env["PORT"];
 
@@ -32,6 +34,17 @@ if (process.env.MZ_AUTO_MIGRATE === "true") {
   logger.info("PostgreSQL migrations applied; required tables verified");
 }
 await initializeAdmin();
+if (process.env.ARGOS_ENABLE_TRANSLATION_ON_START === "true") {
+  try {
+    const enabled = await bootstrapTranslationEnabledOnce(
+      query => pool.query(query),
+      true,
+    );
+    logger.info({ enabled }, "Applied one-time Argos translation activation");
+  } catch (error) {
+    logger.error({ message: safeError(error) }, "Could not apply one-time Argos translation activation");
+  }
+}
 const server = app.listen(port, "0.0.0.0", (err) => {
   if (err) {
     logger.error({ err }, "Error listening on port");
