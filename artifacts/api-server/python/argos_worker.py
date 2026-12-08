@@ -119,19 +119,30 @@ def _download_and_install(data_directory: Path, model_directory: Path) -> Path:
         with tempfile.TemporaryDirectory(prefix=".argos-install-", dir=data_directory) as temporary_name:
             temporary = Path(temporary_name)
             archive_path = temporary / "model.argosmodel"
-            request = Request(MODEL_URL, headers={"User-Agent": "MZ-Argos-Offline/1.0"})
             digest = hashlib.sha256()
             size = 0
-            with urlopen(request, timeout=60) as response, archive_path.open("wb") as archive_file:
-                content_length = response.headers.get("Content-Length")
-                if content_length and int(content_length) > MAX_MODEL_BYTES:
+            bundled_path = os.environ.get("ARGOS_BUNDLED_MODEL_FILE", "").strip()
+            bundled_archive = Path(bundled_path) if bundled_path else None
+            if bundled_archive and bundled_archive.is_file():
+                if bundled_archive.stat().st_size > MAX_MODEL_BYTES:
                     raise WorkerFailure("invalid_model")
-                while chunk := response.read(1024 * 1024):
-                    size += len(chunk)
-                    if size > MAX_MODEL_BYTES:
+                with bundled_archive.open("rb") as source, archive_path.open("wb") as archive_file:
+                    while chunk := source.read(1024 * 1024):
+                        size += len(chunk)
+                        digest.update(chunk)
+                        archive_file.write(chunk)
+            else:
+                request = Request(MODEL_URL, headers={"User-Agent": "MZ-Argos-Offline/1.0"})
+                with urlopen(request, timeout=60) as response, archive_path.open("wb") as archive_file:
+                    content_length = response.headers.get("Content-Length")
+                    if content_length and int(content_length) > MAX_MODEL_BYTES:
                         raise WorkerFailure("invalid_model")
-                    digest.update(chunk)
-                    archive_file.write(chunk)
+                    while chunk := response.read(1024 * 1024):
+                        size += len(chunk)
+                        if size > MAX_MODEL_BYTES:
+                            raise WorkerFailure("invalid_model")
+                        digest.update(chunk)
+                        archive_file.write(chunk)
             if digest.hexdigest() != MODEL_SHA256:
                 raise WorkerFailure("model_download")
 
