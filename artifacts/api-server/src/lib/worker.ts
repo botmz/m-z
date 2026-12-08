@@ -411,13 +411,26 @@ async function tick() {
     logger.error({ message: safeError(e) }, "Worker tick failed");
   } finally { loopBusy = false; }
 }
+async function releaseTranslationsWaitingForArgos() {
+  const { rowCount } = await pool.query(
+    `UPDATE message_deliveries
+     SET next_attempt_at=now(),updated_at=now()
+     WHERE status='retrying'
+       AND (error ILIKE '%translation%' OR error ILIKE '%ترجمة%' OR error ILIKE '%argos%' OR error ILIKE '%mymemory%')`,
+  );
+  if (rowCount) {
+    logger.info({ releasedDeliveries: rowCount }, "Released translation retries after Argos became ready");
+  }
+}
 export function startWorker() {
   if (running) return;
   running = true;
   interval = setInterval(() => void tick(), 2000);
   void settings().then(config => {
     if (config.translationEnabled) {
-      return warmTranslationModel().catch(error => {
+      return warmTranslationModel().then(() => releaseTranslationsWaitingForArgos().catch(error => {
+        logger.warn({ message: safeError(error) }, "Could not release translation retries after Argos became ready");
+      })).catch(error => {
         logger.warn({
           reason: error instanceof TranslationEngineError ? error.reason : "initialization_failed",
         }, "Argos model warm-up deferred; source reception continues and translations remain queued");
