@@ -176,7 +176,11 @@ function startPythonWorker(): ChildProcessWithoutNullStreams {
   });
   child.on("error", error => {
     if (pythonProcess === child) pythonProcess = undefined;
-    logger.error({ code: (error as NodeJS.ErrnoException).code ?? "unknown" }, "Could not start Argos worker");
+    logger.error({
+      code: (error as NodeJS.ErrnoException).code ?? "unknown",
+      executable: findPython(scriptPath),
+      workerScript: scriptPath,
+    }, "Could not start Argos worker");
     settlePending(new TranslationEngineError("engine_unavailable"));
   });
   child.on("exit", (code, signal) => {

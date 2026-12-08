@@ -1,0 +1,16 @@
+.git
+.local
+.agents
+.replit
+.replitignore
+.argos-packages
+node_modules
+**/node_modules
+.pnpm-store
+dist
+**/dist
+generated-artifacts
+attached_assets
+.env
+.env.*
+!.env.example

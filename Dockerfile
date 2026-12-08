@@ -5,10 +5,14 @@ FROM node:22-bookworm-slim AS builder
 WORKDIR /app
 
 RUN npm install -g pnpm@10.26.1
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends python3 python3-pip \
+    && rm -rf /var/lib/apt/lists/*
 
 COPY . .
 
 RUN pnpm install --frozen-lockfile
+RUN python3 -m pip install --break-system-packages --only-binary=:all: --no-cache-dir --target /app/.argos-packages -r requirements-argos.txt
 
 ENV PORT=8080
 ENV BASE_PATH=/
@@ -20,7 +24,7 @@ RUN pnpm --filter @workspace/api-server build
 FROM node:22-bookworm-slim
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends nginx \
+    && apt-get install -y --no-install-recommends nginx python3 libgomp1 \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
