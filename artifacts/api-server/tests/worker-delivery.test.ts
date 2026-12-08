@@ -1,10 +1,13 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { pool } from "../src/lib/store";
-import { processDelivery } from "../src/lib/worker";
+import { pool, channelRow } from "../src/lib/store";
+import { processDelivery, recoverInterruptedDeliveries } from "../src/lib/worker";
+import { ingest } from "../src/lib/telegram-reader";
 import { processPendingSignature, recoverInterruptedSignatures } from "../src/lib/signature-worker";
 import { TelegramApiError } from "../src/lib/telegram-bot";
-import { TranslationProviderError } from "../src/lib/translation";
+import { TranslationEngineError } from "../src/lib/translation";
+import { Api } from "teleproto";
+import { stopTranslationEngine } from "../src/lib/argos-translation";
 import { normalizeRouteContentSettings, routeContentSettingsKey } from "../src/lib/route-content";
 import { createSendPlan, CURRENT_LINK_POLICY_VERSION } from "../src/lib/composition";
 import express from "express";
@@ -15,8 +18,11 @@ import { SaveSettingsBody } from "@workspace/api-zod";
 // the global pause setting. Future due dates keep the running worker off fixtures.
 async function fixture(text: string, run: (f: {
   id: number;
+  sourceId: number;
   sourceKey: string;
+  destinationKey: string;
   setTranslationPending: () => Promise<unknown>;
+  setStatus: (status: string) => Promise<unknown>;
   enableFilter: () => Promise<unknown>;
   setText: (text: string) => Promise<unknown>;
   saveMedia: (kind: string, data: Buffer, mimeType: string, filename: string) => Promise<unknown>;
@@ -55,11 +61,14 @@ async function fixture(text: string, run: (f: {
     )).rows[0].id;
     await run({
       id,
+      sourceId,
       sourceKey: `@mz_worker_src_${suffix}`,
+      destinationKey: `@mz_worker_dst_${suffix}`,
       setTranslationPending: () => pool.query(
         "UPDATE message_deliveries SET translation_status='pending_translation' WHERE id=$1",
         [id],
       ),
+      setStatus: status => pool.query("UPDATE message_deliveries SET status=$2 WHERE id=$1", [id, status]),
       enableFilter: () => pool.query(
         `UPDATE source_channels SET config=jsonb_set(config,'{skipMessagesWithLinks}','true') WHERE id=$1`,
         [sourceId],
@@ -548,42 +557,32 @@ test("newly queued English messages are translated before any Telegram send", as
     });
     assert.equal(translationCalls, 1);
     assert.equal(sentText, "صباح الخير، تحديث السوق");
-    assert.equal((await f.state()).translation_status, "translated_mymemory");
+    assert.equal((await f.state()).translation_status, "translated_argos");
     assert.equal((await f.state()).status, "sent");
   });
 });
 
-test("the worker's real MyMemory adapter translates and caches text before sending", async () => {
-  await fixture("The delivery is ready", async (f) => {
+test("local translation completes before the worker calls Telegram", async () => {
+  await fixture("The delivery is ready for its destination", async (f) => {
     await f.setTranslationPending();
-    const originalFetch = globalThis.fetch;
     const events: string[] = [];
     let sentText = "";
-    globalThis.fetch = (async (input: RequestInfo | URL) => {
-      const requestUrl = new URL(input instanceof Request ? input.url : String(input));
-      assert.equal(requestUrl.searchParams.get("q"), "The delivery is ready");
-      assert.equal(requestUrl.searchParams.get("langpair"), "autodetect|ar");
-      events.push("translate");
-      return new Response(JSON.stringify({
-        responseStatus: 200,
-        responseData: { translatedText: "الرسالة جاهزة للإرسال", detectedLanguage: "en" },
-      }), { status: 200, headers: { "Content-Type": "application/json" } });
-    }) as typeof fetch;
-    try {
-      await processDelivery(f.id, {
-        workerEnabled,
-        api: async (_method: string, body: any) => {
-          events.push("send");
-          sentText = body.text;
-          return { message_id: 916 };
-        },
-      });
-    } finally {
-      globalThis.fetch = originalFetch;
-    }
+    await processDelivery(f.id, {
+      workerEnabled,
+      api: async (_method: string, body: any) => {
+        events.push("send");
+        sentText = body.text;
+        return { message_id: 916 };
+      },
+      translate: async (_messageId, text) => {
+        assert.equal(text, "The delivery is ready for its destination");
+        events.push("translate");
+        return { text: "التسليم جاهز لوجهته", entities: [], sourceLanguage: "en", translated: true };
+      },
+    });
     assert.deepEqual(events, ["translate", "send"]);
-    assert.equal(sentText, "الرسالة جاهزة للإرسال");
-    assert.equal((await f.state()).translation_status, "translated_mymemory");
+    assert.equal(sentText, "التسليم جاهز لوجهته");
+    assert.equal((await f.state()).translation_status, "translated_argos");
   });
 });
 
@@ -630,7 +629,7 @@ test("messages queued before translation is enabled keep the original text", asy
   });
 });
 
-test("translation provider failure retries without sending the untranslated text", async () => {
+test("temporary local translation failure keeps the durable delivery queued without sending", async () => {
   await fixture("English text that must be translated", async (f) => {
     await f.setTranslationPending();
     let sendCalls = 0;
@@ -640,17 +639,18 @@ test("translation provider failure retries without sending the untranslated text
         sendCalls += 1;
         return { message_id: 914 };
       },
-      translate: async () => { throw new Error("translation provider unavailable"); },
+      translate: async () => { throw new TranslationEngineError("model_download"); },
     });
     const state = await f.state();
     assert.equal(sendCalls, 0);
     assert.equal(state.status, "retrying");
     assert.equal(state.translation_status, "pending_translation");
-    assert.match(state.error, /translation provider unavailable/);
+    assert.match(state.error, /تعذر تنزيل نموذج Argos/);
+    assert.ok(new Date(state.next_attempt_at).getTime() > Date.now());
   });
 });
 
-test("MyMemory rate limits stay queued beyond the normal attempt limit with a long cooldown", async () => {
+test("repeated temporary translation failures keep retrying beyond the general attempt limit", async () => {
   await fixture("English text that must be translated", async (f) => {
     await f.setTranslationPending();
     await pool.query("UPDATE message_deliveries SET attempts=20 WHERE id=$1", [f.id]);
@@ -661,15 +661,199 @@ test("MyMemory rate limits stay queued beyond the normal attempt limit with a lo
         sendCalls += 1;
         return { message_id: 915 };
       },
-      translate: async () => { throw new TranslationProviderError("rate_limit", 429); },
+      translate: async () => { throw new TranslationEngineError("model_download"); },
     });
     const state = await f.state();
     assert.equal(sendCalls, 0);
     assert.equal(state.status, "retrying");
     assert.equal(state.translation_status, "pending_translation");
-    assert.match(state.error, /HTTP 429/);
+    assert.match(state.error, /نموذج Argos/);
     assert.ok(new Date(state.next_attempt_at).getTime() > Date.now() + 5 * 60 * 60 * 1000);
   });
 });
 
-after(async () => { await pool.end(); });
+test("a later retry succeeds after a temporary translation outage without sending the original text", async () => {
+  await fixture("A message held for local translation recovery", async (f) => {
+    await f.setTranslationPending();
+    const sent: string[] = [];
+    await processDelivery(f.id, {
+      workerEnabled,
+      api: async (_method: string, body: any) => {
+        sent.push(body.text);
+        return { message_id: 922 };
+      },
+      translate: async () => { throw new TranslationEngineError("engine_unavailable"); },
+    });
+    assert.equal((await f.state()).status, "retrying");
+    assert.deepEqual(sent, []);
+    await pool.query("UPDATE message_deliveries SET next_attempt_at=now() WHERE id=$1", [f.id]);
+    await processDelivery(f.id, {
+      workerEnabled,
+      api: async (_method: string, body: any) => {
+        sent.push(body.text);
+        return { message_id: 923 };
+      },
+      translate: async () => ({
+        text: "رسالة استعيدت بعد تعطل الترجمة",
+        entities: [],
+        sourceLanguage: "en",
+        translated: true,
+      }),
+    });
+    assert.deepEqual(sent, ["رسالة استعيدت بعد تعطل الترجمة"]);
+    assert.equal((await f.state()).status, "sent");
+    assert.equal((await f.state()).translation_status, "translated_argos");
+  });
+});
+
+test("new Telegram messages can be persisted while a different delivery is translating", async () => {
+  await fixture("Message being translated slowly", async (f) => {
+    await f.setTranslationPending();
+    let releaseTranslation!: (result: {
+      text: string;
+      entities: [];
+      sourceLanguage: string;
+      translated: boolean;
+    }) => void;
+    let markTranslationStarted!: () => void;
+    const translationStarted = new Promise<void>(resolve => { markTranslationStarted = resolve; });
+    const processing = processDelivery(f.id, {
+      workerEnabled,
+      api: async () => ({ message_id: 924 }),
+      translate: async () => {
+        markTranslationStarted();
+        return new Promise(resolve => { releaseTranslation = resolve; });
+      },
+    });
+
+    const catchUpMessageId = 2;
+    try {
+      await translationStarted;
+      const sourceRow = (await pool.query("SELECT * FROM source_channels WHERE id=$1", [f.sourceId])).rows[0];
+      const message = {
+        id: catchUpMessageId,
+        message: "Another source message received during translation",
+        entities: [],
+        noforwards: false,
+        media: undefined,
+      } as unknown as Api.Message;
+      await ingest(channelRow(sourceRow, "source"), message);
+      const received = await pool.query(
+        "SELECT count(*)::int AS count FROM messages WHERE source_key=$1 AND telegram_message_id=$2",
+        [f.sourceKey, catchUpMessageId],
+      );
+      assert.equal(received.rows[0].count, 1);
+    } finally {
+      releaseTranslation?.({
+        text: "تتم معالجة هذه الرسالة",
+        entities: [],
+        sourceLanguage: "en",
+        translated: true,
+      });
+      await processing;
+      await pool.query("DELETE FROM messages WHERE source_key=$1 AND telegram_message_id=$2", [f.sourceKey, catchUpMessageId]);
+    }
+    assert.equal((await f.state()).status, "sent");
+  });
+});
+
+test("restart recovery requeues processing work but never auto-retries an uncertain send", async () => {
+  await fixture("Recover processing state", async (f) => {
+    await f.setTranslationPending();
+    await f.setStatus("processing");
+    await recoverInterruptedDeliveries([f.id]);
+    assert.equal((await f.state()).status, "retrying");
+    let sendCalls = 0;
+    await processDelivery(f.id, {
+      workerEnabled,
+      api: async () => {
+        sendCalls += 1;
+        return { message_id: 925 };
+      },
+      translate: async () => ({
+        text: "رسالة استعيدت بعد إعادة التشغيل",
+        entities: [],
+        sourceLanguage: "en",
+        translated: true,
+      }),
+    });
+    assert.equal(sendCalls, 1);
+    assert.equal((await f.state()).status, "sent");
+  });
+  await fixture("Do not resend uncertain state", async (f) => {
+    await f.setStatus("sending");
+    await recoverInterruptedDeliveries([f.id]);
+    assert.equal((await f.state()).status, "unknown");
+    let sendCalls = 0;
+    await processDelivery(f.id, {
+      workerEnabled,
+      api: async () => {
+        sendCalls += 1;
+        return { message_id: 926 };
+      },
+    });
+    assert.equal(sendCalls, 0);
+    assert.equal((await f.state()).status, "unknown");
+  });
+});
+
+test("concurrent processing claims a delivery once and sends only once", async () => {
+  await fixture("Only one process may deliver this message", async (f) => {
+    let sendCalls = 0;
+    const api = async () => {
+      sendCalls += 1;
+      await new Promise(resolve => setTimeout(resolve, 25));
+      return { message_id: 927 };
+    };
+    await Promise.all([
+      processDelivery(f.id, { workerEnabled, api }),
+      processDelivery(f.id, { workerEnabled, api }),
+    ]);
+    assert.equal(sendCalls, 1);
+    assert.equal((await f.state()).status, "sent");
+  });
+});
+
+test("three actual Argos translations reach their individually linked destinations", {
+  skip: process.env.ARGOS_INTEGRATION_TEST !== "1",
+}, async () => {
+  const messages = [
+    "Gold prices rose after the latest market update.",
+    "Bitcoin remained stable today.",
+    "The market opened higher this morning.",
+  ];
+  const sent: Array<{ destination: string; text: string }> = [];
+  const expectedDestinations: string[] = [];
+  for (const [index, text] of messages.entries()) {
+    await fixture(text, async (f) => {
+      await f.setTranslationPending();
+      expectedDestinations.push(f.destinationKey);
+      await processDelivery(f.id, {
+        workerEnabled,
+        api: async (_method: string, body: any) => {
+          sent.push({ destination: body.chat_id, text: body.text });
+          return { message_id: 930 + index };
+        },
+      });
+      assert.equal((await f.state()).status, "sent");
+      assert.equal((await f.state()).translation_status, "translated_argos");
+      const cache = await pool.query(
+        "SELECT translated_text FROM message_translations WHERE provider='argos-translate' AND message_id=(SELECT message_id FROM message_deliveries WHERE id=$1) LIMIT 1",
+        [f.id],
+      );
+      assert.equal(cache.rowCount, 1);
+      assert.match(cache.rows[0].translated_text, /\p{Script=Arabic}/u);
+    });
+  }
+  assert.equal(sent.length, messages.length);
+  for (const [index, item] of sent.entries()) {
+    assert.equal(item.destination, expectedDestinations[index]);
+    assert.match(item.text, /\p{Script=Arabic}/u);
+    assert.notEqual(item.text, messages[index]);
+  }
+});
+
+after(async () => {
+  await stopTranslationEngine();
+  await pool.end();
+});

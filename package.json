@@ -12,7 +12,7 @@
     "typecheck:libs": "tsc --build",
     "typecheck": "pnpm run typecheck:libs && pnpm -r --filter \"./artifacts/**\" --filter \"./scripts\" --if-present run typecheck",
     "start": "node server.js",
-    "build:railway": "pnpm run typecheck && pnpm --filter @workspace/mz-telegram run build && pnpm --filter @workspace/api-server run build",
+    "build:railway": "python3.11 -m pip install --target .argos-packages --no-cache-dir -r requirements-argos.txt && pnpm run typecheck && pnpm --filter @workspace/mz-telegram run build && pnpm --filter @workspace/api-server run build",
     "start:railway": "MZ_AUTO_MIGRATE=true SERVE_WEB_UI=true pnpm --filter @workspace/api-server run start"
   },
   "private": true,

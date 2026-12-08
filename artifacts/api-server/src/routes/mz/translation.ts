@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { TestArabicTranslationBody, TestArabicTranslationResponse } from "@workspace/api-zod";
-import { TranslationProviderError, translateToArabic } from "../../lib/translation";
+import { TranslationEngineError, translateToArabic } from "../../lib/translation";
 
 export function createTranslationRouter(translate = translateToArabic): IRouter {
   const router: IRouter = Router();
@@ -14,10 +14,10 @@ export function createTranslationRouter(translate = translateToArabic): IRouter 
         translated: result.translated,
       }));
     } catch (error) {
-      if (!(error instanceof TranslationProviderError)) throw error;
+      if (!(error instanceof TranslationEngineError)) throw error;
       req.log?.warn(
-        { reason: error.reason, providerStatus: error.providerStatus },
-        "MyMemory translation request failed",
+        { reason: error.reason, retryable: error.retryable },
+        "Local Argos translation preview failed",
       );
       res.status(502).json({ error: error.message });
     }

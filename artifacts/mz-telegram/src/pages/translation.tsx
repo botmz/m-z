@@ -24,7 +24,7 @@ export default function TranslationPage() {
     <>
       <PageHeader
         title="الترجمة العربية"
-        desc="تحويل الرسائل الواردة غير العربية إلى العربية قبل توجيهها."
+        desc="ترجمة الرسائل الإنجليزية إلى العربية محلياً قبل توجيهها."
       />
 
       <div className="space-y-5">
@@ -43,7 +43,7 @@ export default function TranslationPage() {
                   <div>
                     <div className="font-bold">ترجمة تلقائية قبل الإرسال</div>
                     <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">
-                      النص العربي يبقى كما هو. أي نص بلغة أخرى يُترجم إلى العربية قبل إرساله إلى الوجهات المحددة.
+                      النص العربي يبقى كما هو، والنص الإنجليزي يُترجم محلياً إلى العربية قبل إرساله للوجهات المرتبطة.
                     </p>
                   </div>
                 </div>
@@ -83,19 +83,21 @@ export default function TranslationPage() {
               <div className="flex items-start gap-3 rounded-md border border-primary/25 bg-primary/5 p-4">
                 <ShieldAlert className="mt-0.5 size-5 shrink-0 text-primary" />
                 <div className="space-y-1 text-sm leading-6">
-                  <p className="font-bold">إفصاح الخصوصية ومزوّد الترجمة</p>
+                  <p className="font-bold">الخصوصية ومحرك الترجمة المحلي</p>
                   <p className="text-muted-foreground">
-                    عند تفعيل الميزة، يُرسل النص غير العربي إلى خدمة MyMemory لترجمته. الخدمة مجانية وتتيح حصة يومية
-                    مجهولة تبلغ ٥٬٠٠٠ حرف. لا تُرسل الرسائل العربية للترجمة.
+                    يستخدم الخادم نموذج Argos المجاني للترجمة من الإنجليزية إلى العربية على CPU. لا يُرسل نص الرسائل إلى
+                    خدمة ترجمة خارجية؛ يُنزّل ملف النموذج مرة واحدة عند التشغيل الأول ويحفظه على مساحة البيانات الدائمة.
                   </p>
                   <p className="font-semibold text-destructive">
-                    إذا تعذرت الترجمة أو فشل المزوّد، فلن تُرسل الرسالة بصيغتها غير المترجمة.
+                    إذا تعذرت الترجمة، تبقى الرسالة في الطابور لإعادة المحاولة ولا يُرسل النص الإنجليزي كما هو. اللغات
+                    الأخرى غير المدعومة لا تُرسل تلقائياً.
                   </p>
                   <p className="text-muted-foreground">
                     يُحفظ الإعداد للرسائل التي تصل بعد تفعيله فقط؛ ولا يعيد معالجة الرسائل السابقة.
                   </p>
                   <p className="text-muted-foreground">
-                    قد تختلف دقة الترجمة بحسب النص؛ استخدم المعاينة لمراجعة النتيجة قبل تفعيل الإرسال التلقائي.
+                    قد تختلف دقة الترجمة بحسب النص؛ استخدم المعاينة لمراجعة النتيجة قبل تفعيل الإرسال التلقائي. قد
+                    يستغرق أول تشغيل وقتاً لتنزيل النموذج.
                   </p>
                 </div>
               </div>
@@ -106,7 +108,8 @@ export default function TranslationPage() {
         <Panel title="معاينة ترجمة">
           <div className="space-y-4">
             <p className="text-sm leading-6 text-muted-foreground">
-              جرّب نصاً قبل تفعيل الميزة. لن يُرسل النص إلى MyMemory حتى تضغط «معاينة الترجمة».
+              جرّب نصاً إنجليزياً قبل التفعيل. تتم المعاينة محلياً على الخادم؛ الاتصال الخارجي مطلوب لتنزيل النموذج
+              عند أول تشغيل فقط.
             </p>
             <label htmlFor="translation-sample" className="block text-sm font-semibold">النص المراد معاينته</label>
             <textarea

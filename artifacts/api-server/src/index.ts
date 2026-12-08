@@ -6,6 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { startWorker, stopWorker } from "./lib/worker";
 import { startScheduledWorker, stopScheduledWorker } from "./lib/scheduled-worker";
+import { stopTranslationEngine } from "./lib/argos-translation";
 
 const rawPort = process.env["PORT"];
 
@@ -45,7 +46,7 @@ const server = app.listen(port, "0.0.0.0", (err) => {
   startScheduledWorker();
 });
 const shutdown = () => {
-  void Promise.all([stopWorker(), stopScheduledWorker()])
+  void Promise.allSettled([stopWorker(), stopScheduledWorker(), stopTranslationEngine()])
     .finally(() => server.close(() => process.exit(0)));
 };
 process.once("SIGTERM", shutdown);

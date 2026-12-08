@@ -2,20 +2,18 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import express from "express";
 import { createTranslationRouter } from "../src/routes/mz/translation";
-import { TranslationProviderError, translateToArabic } from "../src/lib/translation";
+import {
+  clearTranslationMemoryCache,
+  translationMemoryCacheStats,
+  TranslationEngineError,
+  translateToArabic,
+} from "../src/lib/translation";
 
-function mockResponse(translatedText: string, detectedLanguage = "en") {
-  return new Response(JSON.stringify({
-    responseStatus: 200,
-    responseData: { translatedText, detectedLanguage },
-  }), { status: 200, headers: { "Content-Type": "application/json" } });
-}
-
-test("Arabic source text passes through byte-for-byte without a provider request", async () => {
+test("Arabic source text passes through byte-for-byte without starting the translation engine", async () => {
   let calls = 0;
   const result = await translateToArabic("رسالة عربية كما هي\nhttps://example.org", [], async () => {
     calls += 1;
-    return mockResponse("should not be called");
+    return "should not be called";
   });
   assert.equal(calls, 0);
   assert.equal(result.text, "رسالة عربية كما هي\nhttps://example.org");
@@ -23,26 +21,25 @@ test("Arabic source text passes through byte-for-byte without a provider request
   assert.equal(result.translated, false);
 });
 
-test("non-Arabic text uses automatic source detection and Arabic target", async () => {
-  let requestedUrl = "";
+test("English text is translated locally and marked as English", async () => {
+  clearTranslationMemoryCache();
+  let requested = "";
   const result = await translateToArabic("Hello world", [], async (input) => {
-    requestedUrl = String(input);
-    return mockResponse("مرحبا بالعالم");
+    requested = input;
+    return "مرحبا بالعالم";
   });
-  const requestUrl = new URL(requestedUrl);
-  assert.equal(requestUrl.searchParams.get("langpair"), "autodetect|ar");
-  assert.equal(requestUrl.searchParams.get("q"), "Hello world");
+  assert.equal(requested, "Hello world");
   assert.equal(result.text, "مرحبا بالعالم");
   assert.equal(result.sourceLanguage, "en");
   assert.equal(result.translated, true);
 });
 
 test("English lines translate while Arabic lines and source URLs stay unchanged", async () => {
+  clearTranslationMemoryCache();
   const requested: string[] = [];
   const result = await translateToArabic("مرحبا\nRead https://example.org/page now", [], async (input) => {
-    const query = new URL(String(input)).searchParams.get("q") ?? "";
-    requested.push(query);
-    return mockResponse(query === "Read" ? "اقرأ" : "الآن");
+    requested.push(input);
+    return input === "Read" ? "اقرأ" : "الآن";
   });
   assert.deepEqual(requested, ["Read", "now"]);
   assert.equal(result.text, "مرحبا\nاقرأ https://example.org/page الآن");
@@ -50,22 +47,28 @@ test("English lines translate while Arabic lines and source URLs stay unchanged"
 });
 
 test("mixed Arabic and English is translated while Persian script is not mistaken for Arabic", async () => {
-  const mixed = await translateToArabic("مرحبا Hello", [], async () => mockResponse("مرحبا أهلاً", "en"));
+  clearTranslationMemoryCache();
+  const mixed = await translateToArabic("مرحبا Hello", [], async () => "أهلاً");
   assert.equal(mixed.text, "مرحبا أهلاً");
   assert.equal(mixed.sourceLanguage, "en");
 
-  const persian = await translateToArabic("سلام، حال شما چطور است؟", [], async () => mockResponse("مرحبًا، كيف حالك؟", "fa"));
-  assert.equal(persian.text, "مرحبًا، كيف حالك؟");
-  assert.equal(persian.sourceLanguage, "fa");
-  assert.equal(persian.translated, true);
+  let calls = 0;
+  await assert.rejects(
+    translateToArabic("سلام، حال شما چطور است؟", [], async () => {
+      calls += 1;
+      return "مرحبًا، كيف حالك؟";
+    }),
+    (error) => error instanceof TranslationEngineError && error.reason === "unsupported_language",
+  );
+  assert.equal(calls, 0);
 });
 
 test("hidden Telegram text links keep their URL and receive corrected translated offsets", async () => {
+  clearTranslationMemoryCache();
   const result = await translateToArabic("Open docs", [{
     className: "MessageEntityTextUrl", offset: 5, length: 4, url: "https://example.org/docs",
   }], async (input) => {
-    const query = new URL(String(input)).searchParams.get("q") ?? "";
-    return mockResponse(query === "Open" ? "افتح" : "المستندات");
+    return input === "Open" ? "افتح" : "المستندات";
   });
   assert.equal(result.text, "افتح المستندات");
   assert.deepEqual(result.entities, [{
@@ -73,55 +76,67 @@ test("hidden Telegram text links keep their URL and receive corrected translated
   }]);
 });
 
-test("translation chunks never exceed MyMemory's 500-byte request limit", async () => {
+test("local translation chunks stay within the configured 1800-byte limit", async () => {
+  clearTranslationMemoryCache();
   const byteSizes: number[] = [];
-  await translateToArabic("market update ".repeat(70), [], async (input) => {
-    const query = new URL(String(input)).searchParams.get("q") ?? "";
-    byteSizes.push(Buffer.byteLength(query, "utf8"));
-    return mockResponse(`ترجمة ${byteSizes.length}`);
+  await translateToArabic("market update ".repeat(250), [], async (input) => {
+    byteSizes.push(Buffer.byteLength(input, "utf8"));
+    return `ترجمة ${byteSizes.length}`;
   });
   assert(byteSizes.length > 1);
-  assert(byteSizes.every((size) => size <= 450));
+  assert(byteSizes.every((size) => size <= 1_800));
 });
 
-test("quota or provider errors fail closed without returning the source text", async () => {
-  await assert.rejects(
-    translateToArabic("English text", [], async () => new Response(JSON.stringify({
-      responseStatus: 403,
-      responseDetails: "daily quota limit reached",
-      responseData: { translatedText: "" },
-    }), { status: 200, headers: { "Content-Type": "application/json" } })),
-    (error) => error instanceof TranslationProviderError &&
-      error.reason === "quota" &&
-      !error.message.includes("English text"),
-  );
+test("the bounded cache deduplicates concurrent identical translation requests", async () => {
+  clearTranslationMemoryCache();
+  let calls = 0;
+  const translator = async () => {
+    calls += 1;
+    await new Promise(resolve => setTimeout(resolve, 20));
+    return "ارتفعت أسعار الذهب";
+  };
+  const [first, second] = await Promise.all([
+    translateToArabic("Unique cache fixture for a local translation.", [], translator),
+    translateToArabic("Unique cache fixture for a local translation.", [], translator),
+  ]);
+  assert.equal(first.text, second.text);
+  assert.equal(calls, 1);
 });
 
-test("provider HTTP failures expose a safe status without exposing message text", async () => {
-  await assert.rejects(
-    translateToArabic("Private English message", [], async () => new Response("forbidden", { status: 403 })),
-    (error) => error instanceof TranslationProviderError &&
-      error.reason === "provider" &&
-      error.providerStatus === 403 &&
-      error.message.includes("403") &&
-      !error.message.includes("Private English message"),
-  );
-  await assert.rejects(
-    translateToArabic("Private English message", [], async () => new Response("limited", { status: 429 })),
-    (error) => error instanceof TranslationProviderError &&
-      error.reason === "rate_limit" &&
-      !error.message.includes("Private English message"),
-  );
+test("clearing the temporary cache does not cancel an in-flight translation", async () => {
+  clearTranslationMemoryCache();
+  let release!: (value: string) => void;
+  let started!: () => void;
+  const translationStarted = new Promise<void>(resolve => { started = resolve; });
+  const translation = translateToArabic("Cache cleanup must not cancel this English message.", [], async () => {
+    started();
+    return new Promise<string>(resolve => { release = resolve; });
+  });
+  await translationStarted;
+  const cleared = clearTranslationMemoryCache();
+  assert.equal(cleared.inFlightPreserved, 1);
+  assert.equal(translationMemoryCacheStats().inFlight, 1);
+  release("يجب ألا يوقف تنظيف الذاكرة الترجمة الجارية");
+  assert.equal((await translation).translated, true);
+  assert.equal(translationMemoryCacheStats().inFlight, 0);
 });
 
-test("translation provider timeouts are identified without returning source text", async () => {
+test("translation failures never return or send the English source as a fallback", async () => {
   await assert.rejects(
     translateToArabic("Private English message", [], async () => {
-      throw Object.assign(new Error("timed out"), { name: "TimeoutError" });
+      throw new TranslationEngineError("model_download");
     }),
-    (error) => error instanceof TranslationProviderError &&
-      error.reason === "timeout" &&
+    (error) => error instanceof TranslationEngineError &&
+      error.reason === "model_download" &&
+      error.retryable &&
       !error.message.includes("Private English message"),
+  );
+});
+
+test("an English-only model response is rejected as an invalid translation", async () => {
+  await assert.rejects(
+    translateToArabic("English words must not leak to a destination.", [], async input => input),
+    (error) => error instanceof TranslationEngineError && error.reason === "invalid_translation",
   );
 });
 
@@ -155,10 +170,10 @@ test("translation test endpoint uses the validated preview response", async () =
   }
 });
 
-test("translation test endpoint returns the provider's safe diagnostic", async () => {
+test("translation test endpoint returns the local engine's safe diagnostic", async () => {
   const app = express();
   app.use(express.json(), createTranslationRouter(async () => {
-    throw new TranslationProviderError("rate_limit", 429);
+    throw new TranslationEngineError("model_download");
   }));
   const server = app.listen(0, "127.0.0.1");
   await new Promise<void>((resolve) => server.once("listening", resolve));
@@ -172,7 +187,7 @@ test("translation test endpoint returns the provider's safe diagnostic", async (
     });
     assert.equal(response.status, 502);
     assert.deepEqual(await response.json(), {
-      error: "خدمة MyMemory ترفض الطلبات مؤقتًا (HTTP 429)؛ لم تُرسل الرسالة دون ترجمة.",
+      error: "تعذر تنزيل نموذج Argos مؤقتاً؛ بقيت الرسالة في قائمة الانتظار.",
     });
   } finally {
     server.closeAllConnections();

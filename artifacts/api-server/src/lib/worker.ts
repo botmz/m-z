@@ -7,7 +7,9 @@ import { logger } from "./logger";
 import { resolveWorkerHealth, type WorkerHeartbeat } from "./worker-health";
 import { normalizeRouteContentSettings, routeContentSettingsKey, routeAllowsMedia, isRouteMessageExcluded } from "./route-content";
 import { processPendingSignature, recordCompletedDeliverySignature, recoverInterruptedSignatures } from "./signature-worker";
-import { translateMessageToArabic, TranslationProviderError } from "./translation";
+import { translateMessageToArabic, TranslationEngineError, translationMemoryCacheStats } from "./translation";
+import { argosWorkerStats, warmTranslationModel } from "./argos-translation";
+import { recordQueueMetric, takeQueueMetricSnapshot } from "./queue-metrics";
 import type { PoolClient } from "@workspace/db";
 
 let loopBusy = false;
@@ -16,8 +18,69 @@ let leader: PoolClient | undefined;
 let interval: ReturnType<typeof setInterval> | undefined;
 let lastReaderCheck = 0, lastCatchUp = 0, lastBotCheck = 0;
 let blockedUntil = 0;
+let lastRuntimeMetrics = 0;
+let metricsWindowStartedAt = Date.now();
+let previousNodeCpu = process.cpuUsage();
+let previousArgosCpuSeconds: number | null = null;
 export const workerState = { status: "stopped", detail: "عامل المعالجة متوقف", checkedAt: null as string | null };
 type Part = { method: "sendMessage" | "sendPhoto" | "sendVideo" | "sendMedia"; text: string; html?: string; hideSourceLink?: boolean; removeLinks?: boolean; linkPolicyVersion?: number; contentSettingsHash?: string };
+
+export async function recoverInterruptedDeliveries(deliveryIds?: number[]) {
+  if (deliveryIds?.length === 0) return;
+  const filter = deliveryIds ? " AND id=ANY($1::int[])" : "";
+  const parameters = deliveryIds ? [deliveryIds] : [];
+  const uncertain = await pool.query(`UPDATE message_deliveries SET status='unknown',
+    error='توقفت الخدمة أثناء إرسال غير مؤكد؛ يلزم تحقق يدوي لمنع التكرار',updated_at=now()
+    WHERE status='sending'${filter} RETURNING id`, parameters);
+  const retrying = await pool.query(`UPDATE message_deliveries SET status='retrying',next_attempt_at=now(),updated_at=now()
+    WHERE status='processing'${filter} RETURNING id`, parameters);
+  if (uncertain.rowCount || retrying.rowCount) {
+    logger.warn({
+      uncertainSends: uncertain.rowCount ?? 0,
+      recoveredProcessing: retrying.rowCount ?? 0,
+    }, "Recovered persisted deliveries after worker restart");
+  }
+}
+
+async function reportRuntimeMetrics(now: number) {
+  if (now - lastRuntimeMetrics < 5 * 60_000) return;
+  try {
+    const queue = await pool.query(`SELECT status,count(*)::int AS count FROM message_deliveries
+      WHERE status IN ('pending','retrying','processing','sending','unknown') GROUP BY status`);
+    const counters = takeQueueMetricSnapshot();
+    const queueCounts = Object.fromEntries(queue.rows.map((row: { status: string; count: number }) => [row.status, row.count]));
+    const memory = process.memoryUsage();
+    const cpu = process.cpuUsage();
+    const nodeCpuSinceLastReport = {
+      userMs: Math.max(0, cpu.user - previousNodeCpu.user) / 1000,
+      systemMs: Math.max(0, cpu.system - previousNodeCpu.system) / 1000,
+    };
+    previousNodeCpu = cpu;
+    const argos = argosWorkerStats();
+    const argosCpuSinceLastReport = argos.cpuSeconds === null || previousArgosCpuSeconds === null
+      ? null
+      : Math.max(0, argos.cpuSeconds - previousArgosCpuSeconds);
+    if (argos.cpuSeconds !== null) previousArgosCpuSeconds = argos.cpuSeconds;
+    logger.info({
+      windowSeconds: Math.max(1, Math.round((now - metricsWindowStartedAt) / 1000)),
+      ...counters,
+      queue: queueCounts,
+      memory: {
+        nodeRssMB: Math.round(memory.rss / 1024 / 1024),
+        nodeHeapUsedMB: Math.round(memory.heapUsed / 1024 / 1024),
+        argosWorkerRssMB: argos.rssBytes === null ? null : Math.round(argos.rssBytes / 1024 / 1024),
+      },
+      cpu: { node: nodeCpuSinceLastReport, argosSeconds: argosCpuSinceLastReport },
+      argos: { running: argos.running, pendingRequests: argos.pendingRequests },
+      translationCache: translationMemoryCacheStats(),
+    }, "Five-minute Telegram queue and resource summary");
+    lastRuntimeMetrics = now;
+    metricsWindowStartedAt = now;
+  } catch (error) {
+    lastRuntimeMetrics = now - 5 * 60_000;
+    logger.warn({ message: safeError(error) }, "Could not collect periodic queue metrics");
+  }
+}
 
 export async function getWorkerHealth() {
   const [enabled, heartbeat] = await Promise.all([
@@ -130,14 +193,27 @@ export async function processDelivery(id: number, {
       plan = null;
     }
     if (!plan) {
-      const shouldTranslate = ["pending_translation", "translated_mymemory", "unchanged_arabic"].includes(delivery.translation_status);
-      const translation = shouldTranslate && routeContent.showText && delivery.text
-        ? await translate(delivery.message_id, delivery.text, delivery.entities ?? [])
-        : null;
+      const shouldTranslate = ["pending_translation", "translated_mymemory", "translated_argos", "unchanged_arabic"].includes(delivery.translation_status);
+      let translation = null as Awaited<ReturnType<typeof translate>> | null;
+      if (shouldTranslate && routeContent.showText && delivery.text) {
+        logger.info({ deliveryId: id, messageId: delivery.message_id }, "Starting local Argos translation");
+        try {
+          translation = await translate(delivery.message_id, delivery.text, delivery.entities ?? []);
+        } catch (error) {
+          if (error instanceof TranslationEngineError) throw error;
+          throw new TranslationEngineError("inference_failed");
+        }
+        if (translation.translated) recordQueueMetric("translatedMessages");
+        logger.info({
+          deliveryId: id,
+          sourceLanguage: translation.sourceLanguage,
+          translated: translation.translated,
+        }, "Local Argos translation finished");
+      }
       const sourceText = translation?.text ?? delivery.text;
       const sourceEntities = translation?.entities ?? delivery.entities;
       const translationStatus = translation
-        ? translation.translated ? "translated_mymemory" : translation.sourceLanguage === "ar" ? "unchanged_arabic" : "not_needed"
+        ? translation.translated ? "translated_argos" : translation.sourceLanguage === "ar" ? "unchanged_arabic" : "not_needed"
         : shouldTranslate ? "not_needed" : "not_requested";
       const composed = await compose(
         source,
@@ -236,27 +312,48 @@ export async function processDelivery(id: number, {
     }
     await pool.query("UPDATE destination_channels SET last_message_at=now(),status='ready',last_error=NULL WHERE id=$1", [delivery.destination_id]);
     await pool.query("INSERT INTO delivery_attempts(delivery_id,status) VALUES($1,'sent')", [id]);
+    recordQueueMetric("sentDeliveries");
+    logger.info({
+      deliveryId: id,
+      source: source.username,
+      destination: destination.username,
+      telegramMessageId: delivery.telegram_message_id,
+      parts: sentIds.length,
+    }, "Queued Telegram delivery completed");
     await audit("info", "delivery", `تم نشر رسالة من ${source.username} إلى ${destination.username}`);
   } catch (e: any) {
     const ambiguous = e instanceof AmbiguousSendError || (attemptedSend && !(e instanceof TelegramApiError));
     const permanent = e instanceof TelegramApiError && [400, 401, 403, 404].includes(e.code);
     const held = e.held;
-    const translationRateLimited = e instanceof TranslationProviderError &&
-      (e.reason === "rate_limit" || e.reason === "quota");
+    const translationFailure = e instanceof TranslationEngineError;
     const status = ambiguous ? "unknown" : held ? "held" :
-      permanent || (!translationRateLimited && delivery.attempts >= config.maxAttempts) ? "failed" : "retrying";
+      permanent || (translationFailure && !e.retryable) ||
+      (!translationFailure && delivery.attempts >= config.maxAttempts) ? "failed" : "retrying";
     const floodDelay = e instanceof TelegramApiError ? e.retryAfter : typeof e.seconds === "number" ? e.seconds : 0;
     const delay = floodDelay > 0
       ? floodDelay + 1
-      : translationRateLimited
-        ? Math.min(6 * 3600, 5 * 60 * 2 ** Math.min(10, Math.max(0, delivery.attempts - 1)))
+      : translationFailure
+        ? Math.min(6 * 3600, 30 * 2 ** Math.min(10, Math.max(0, delivery.attempts - 1)))
         : Math.min(3600, 15 * 2 ** Math.max(0, delivery.attempts - 1));
     if (floodDelay > 0) blockedUntil = Date.now() + delay * 1000;
     const error = ambiguous ? "حالة إرسال غير مؤكدة؛ لا إعادة تلقائية لتجنب التكرار. راجع القناة وسجل معرّفات الرسائل قبل التدخل اليدوي." : safeError(e);
     await pool.query(`UPDATE message_deliveries SET status=$2,error=$3,next_attempt_at=now()+$4*interval '1 second',
       updated_at=now() WHERE id=$1`, [id, status, error, delay]);
     await pool.query("INSERT INTO delivery_attempts(delivery_id,status,detail) VALUES($1,$2,$3)", [id, status, error]);
+    if (status === "retrying") recordQueueMetric("retryingDeliveries");
+    if (status === "failed") recordQueueMetric("failedDeliveries");
+    if (translationFailure) {
+      logger.warn({
+        deliveryId: id,
+        reason: e.reason,
+        retryable: e.retryable,
+        status,
+        retryInSeconds: status === "retrying" ? delay : null,
+      }, "Translation did not complete; no untranslated text was sent");
+    }
     await audit("error", "delivery", error);
+  } finally {
+    if (Buffer.isBuffer(delivery.media_data)) delivery.media_data = null;
   }
 }
 async function tick() {
@@ -273,8 +370,7 @@ async function tick() {
         logger.fatal("Lost worker leadership connection; supervisor must restart the process");
         process.exit(1);
       });
-      await pool.query(`UPDATE message_deliveries SET status='unknown',error='توقفت الخدمة أثناء إرسال غير مؤكد؛ يلزم تحقق يدوي لمنع التكرار',updated_at=now() WHERE status='sending'`);
-      await pool.query("UPDATE message_deliveries SET status='retrying',next_attempt_at=now() WHERE status='processing'");
+      await recoverInterruptedDeliveries();
       await recoverInterruptedSignatures();
     }
     await leader.query("SELECT 1");
@@ -284,13 +380,27 @@ async function tick() {
     if (now - lastReaderCheck > 60000) { lastReaderCheck = now; await connectReader(); }
     const config = await settings();
     const lastMarket = await getSetting<number>("market_last_attempt", 0);
-    if (now - lastMarket > config.marketInterval * 1000) await refreshPrices();
+    if (now - lastMarket > config.marketInterval * 1000) {
+      try {
+        await refreshPrices();
+      } catch (error) {
+        logger.warn({ message: safeError(error) }, "Market refresh failed; Telegram deliveries will continue");
+      }
+    }
     Object.assign(workerState, { status: enabled ? readerConnected() && botState.status === "connected" ? "running" : "error" : "paused",
       detail: !enabled ? "متوقف مؤقتاً مع حفظ الإعدادات" : !readerConnected() ? readerState.detail : botState.status !== "connected" ? botState.detail : "العامل يستقبل ويعالج الرسائل",
       checkedAt: new Date().toISOString() });
     await setSetting("worker_heartbeat", workerState);
+    await reportRuntimeMetrics(now);
     if (!enabled || !readerConnected() || botState.status !== "connected") return;
-    if (now - lastCatchUp > 60000) { lastCatchUp = now; await catchUp(); }
+    if (now - lastCatchUp > 60000) {
+      lastCatchUp = now;
+      try {
+        await catchUp();
+      } catch (error) {
+        logger.warn({ message: safeError(error) }, "Telegram source catch-up failed; existing queued deliveries will continue");
+      }
+    }
     if (Date.now() < blockedUntil) return;
     if (await processPendingSignature()) return;
     const { rows } = await pool.query(`SELECT id FROM message_deliveries WHERE status IN ('pending','retrying')
@@ -305,6 +415,18 @@ export function startWorker() {
   if (running) return;
   running = true;
   interval = setInterval(() => void tick(), 2000);
+  void settings().then(config => {
+    if (config.translationEnabled) {
+      return warmTranslationModel().catch(error => {
+        logger.warn({
+          reason: error instanceof TranslationEngineError ? error.reason : "initialization_failed",
+        }, "Argos model warm-up deferred; source reception continues and translations remain queued");
+      });
+    }
+    return undefined;
+  }).catch(error => {
+    logger.warn({ message: safeError(error) }, "Could not read translation setting during Argos warm-up");
+  });
   void tick();
 }
 export async function stopWorker() {

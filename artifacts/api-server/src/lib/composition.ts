@@ -135,7 +135,7 @@ export function savedPlanNeedsLinkRefresh(removeLinks: boolean, savedVersion: un
   return removeLinks && savedVersion !== CURRENT_LINK_POLICY_VERSION;
 }
 export function savedPlanDisposition(savedStatus: string, sentPartCount: number): "reuse" | "rebuild" | "hold" {
-  if (savedStatus !== "translated" && savedStatus !== "pending_translation") return "reuse";
+  if (!["translated", "pending_translation", "translated_mymemory"].includes(savedStatus)) return "reuse";
   return sentPartCount > 0 ? "hold" : "rebuild";
 }
 

@@ -1,21 +1,119 @@
 import { createHash } from "node:crypto";
 import { pool } from "./store";
 import type { TelegramTextEntity } from "./source-reference";
+import { translateArgosChunk, TranslationEngineError } from "./argos-translation";
+import { logger } from "./logger";
+export { TranslationEngineError } from "./argos-translation";
 
-const MYMEMORY_URL = "https://api.mymemory.translated.net/get";
-const PROVIDER = "mymemory";
-const MODEL = "autodetect-to-ar-v1";
+const PROVIDER = "argos-translate";
+const MODEL = "argos-en-ar-1.0-ctranslate2";
 const TARGET_LANGUAGE = "ar";
-const MAX_QUERY_BYTES = 450;
+const MAX_CHUNK_BYTES = 1_800;
+const CACHE_TTL_MS = 5 * 60_000;
+const CACHE_MAX_BYTES = 8 * 1024 * 1024;
 const urlPattern = /((?:https?:\/\/|www\.)[^\s<>"'()[\]{}]+|(?<![\p{L}\p{N}_@])(?:[\p{L}\p{N}-]+\.)+[\p{L}]{2,}(?:\/[^\s<>"'()[\]{}]*)?)/giu;
 const arabicLetterPattern = /\p{Script=Arabic}/u;
+const latinLetterPattern = /\p{Script=Latin}/u;
 const nonArabicArabicScriptPattern = /[پچژگڤٹڈڑںھہۓےۀەککی]/u;
+
+type ProviderTranslation = { text: string; sourceLanguage: string; translated: boolean };
+export type ChunkTranslator = (chunk: string) => Promise<string>;
+type CacheEntry = { text: string; expiresAt: number; bytes: number };
+const memoryTranslationCache = new Map<string, CacheEntry>();
+const inFlightTranslations = new Map<string, Promise<ProviderTranslation>>();
+let memoryTranslationCacheBytes = 0;
 
 function isArabicText(text: string): boolean {
   const letters = [...text.matchAll(/\p{L}/gu)].map(([letter]) => letter);
   return letters.length > 0 &&
     letters.every(letter => arabicLetterPattern.test(letter)) &&
     !nonArabicArabicScriptPattern.test(text);
+}
+
+function assertSupportedScripts(text: string) {
+  if (nonArabicArabicScriptPattern.test(text)) throw new TranslationEngineError("unsupported_language");
+  for (const letter of text.match(/\p{L}/gu) ?? []) {
+    if (!arabicLetterPattern.test(letter) && !latinLetterPattern.test(letter)) {
+      throw new TranslationEngineError("unsupported_language");
+    }
+  }
+}
+
+function translationCacheKey(text: string): string {
+  return createHash("sha256").update(`${PROVIDER}\0${MODEL}\0${TARGET_LANGUAGE}\0${text}`).digest("hex");
+}
+
+function deleteCacheEntry(key: string, entry: CacheEntry) {
+  if (memoryTranslationCache.get(key) !== entry) return;
+  memoryTranslationCache.delete(key);
+  memoryTranslationCacheBytes = Math.max(0, memoryTranslationCacheBytes - entry.bytes);
+}
+
+function rememberTranslation(key: string, text: string) {
+  const existing = memoryTranslationCache.get(key);
+  if (existing) deleteCacheEntry(key, existing);
+  const bytes = Buffer.byteLength(text, "utf8") + Buffer.byteLength(key, "utf8") + 64;
+  if (bytes > CACHE_MAX_BYTES) return;
+  memoryTranslationCache.set(key, { text, bytes, expiresAt: Date.now() + CACHE_TTL_MS });
+  memoryTranslationCacheBytes += bytes;
+  while (memoryTranslationCacheBytes > CACHE_MAX_BYTES) {
+    const oldest = memoryTranslationCache.entries().next().value as [string, CacheEntry] | undefined;
+    if (!oldest) break;
+    deleteCacheEntry(oldest[0], oldest[1]);
+  }
+}
+
+function purgeTranslationCache(now = Date.now()) {
+  for (const [key, entry] of memoryTranslationCache) {
+    if (entry.expiresAt <= now) deleteCacheEntry(key, entry);
+  }
+}
+
+const translationCacheCleanup = setInterval(() => {
+  const cleared = clearTranslationMemoryCache();
+  logger.info(cleared, "Cleared temporary in-memory translation cache");
+}, CACHE_TTL_MS);
+translationCacheCleanup.unref?.();
+
+export function clearTranslationMemoryCache() {
+  const removedEntries = memoryTranslationCache.size;
+  const freedBytes = memoryTranslationCacheBytes;
+  memoryTranslationCache.clear();
+  memoryTranslationCacheBytes = 0;
+  return { removedEntries, freedBytes, inFlightPreserved: inFlightTranslations.size };
+}
+
+export function translationMemoryCacheStats() {
+  purgeTranslationCache();
+  return { entries: memoryTranslationCache.size, bytes: memoryTranslationCacheBytes, inFlight: inFlightTranslations.size };
+}
+
+async function translateCachedChunk(text: string, translateChunk: ChunkTranslator): Promise<ProviderTranslation> {
+  const key = translationCacheKey(text);
+  const cached = memoryTranslationCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) {
+    memoryTranslationCache.delete(key);
+    memoryTranslationCache.set(key, cached);
+    return { text: cached.text, sourceLanguage: "en", translated: true };
+  }
+  if (cached) deleteCacheEntry(key, cached);
+  const inFlight = inFlightTranslations.get(key);
+  if (inFlight) return inFlight;
+
+  const translation = (async () => {
+    const translatedText = await translateChunk(text);
+    if (!translatedText.trim() || !arabicLetterPattern.test(translatedText)) {
+      throw new TranslationEngineError("invalid_translation");
+    }
+    rememberTranslation(key, translatedText);
+    return { text: translatedText, sourceLanguage: "en", translated: true };
+  })();
+  inFlightTranslations.set(key, translation);
+  try {
+    return await translation;
+  } finally {
+    if (inFlightTranslations.get(key) === translation) inFlightTranslations.delete(key);
+  }
 }
 
 export type TranslationResult = {
@@ -25,107 +123,7 @@ export type TranslationResult = {
   translated: boolean;
 };
 
-type ProviderTranslation = { text: string; sourceLanguage: string; translated: boolean };
-type FetchLike = typeof fetch;
-
-export type TranslationProviderFailureReason =
-  | "quota"
-  | "rate_limit"
-  | "http"
-  | "provider"
-  | "timeout"
-  | "network"
-  | "invalid_response"
-  | "empty_translation"
-  | "language_detection";
-
-export class TranslationProviderError extends Error {
-  constructor(
-    readonly reason: TranslationProviderFailureReason,
-    readonly providerStatus?: number,
-  ) {
-    super(translationFailureMessage(reason, providerStatus));
-    this.name = "TranslationProviderError";
-  }
-}
-
-function translationFailureMessage(reason: TranslationProviderFailureReason, status?: number): string {
-  switch (reason) {
-    case "quota":
-      return "بلغت خدمة MyMemory حد الاستخدام المجاني؛ لم تُرسل الرسالة دون ترجمة.";
-    case "rate_limit":
-      return "خدمة MyMemory ترفض الطلبات مؤقتًا (HTTP 429)؛ لم تُرسل الرسالة دون ترجمة.";
-    case "http":
-      return `ردت خدمة MyMemory برمز HTTP ${status ?? "غير معروف"}؛ لم تُرسل الرسالة دون ترجمة.`;
-    case "provider":
-      return `رفضت خدمة MyMemory الطلب${status ? ` (الحالة ${status})` : ""}؛ لم تُرسل الرسالة دون ترجمة.`;
-    case "timeout":
-      return "انتهت مهلة الاتصال بخدمة MyMemory؛ لم تُرسل الرسالة دون ترجمة.";
-    case "network":
-      return "تعذر الاتصال بخدمة MyMemory؛ لم تُرسل الرسالة دون ترجمة.";
-    case "invalid_response":
-      return "أعادت خدمة MyMemory استجابة غير صالحة؛ لم تُرسل الرسالة دون ترجمة.";
-    case "empty_translation":
-      return "أعادت خدمة MyMemory ترجمة فارغة؛ لم تُرسل الرسالة دون ترجمة.";
-    case "language_detection":
-      return "تعذر التحقق من لغة الرسالة بأمان؛ لم تُرسل الرسالة دون ترجمة.";
-  }
-}
-
-function providerErrorFromDetail(detail?: string): TranslationProviderError {
-  if (detail && /limit|quota|too many|slow down|rate/i.test(detail)) {
-    return new TranslationProviderError("quota");
-  }
-  return new TranslationProviderError("provider");
-}
-
-async function requestMyMemory(text: string, fetcher: FetchLike): Promise<ProviderTranslation> {
-  const url = new URL(MYMEMORY_URL);
-  url.searchParams.set("q", text);
-  url.searchParams.set("langpair", "autodetect|ar");
-
-  let response: Response;
-  try {
-    response = await fetcher(url, { signal: AbortSignal.timeout(10_000), headers: { Accept: "application/json" } });
-  } catch (error) {
-    const name = error instanceof Error ? error.name : "";
-    throw new TranslationProviderError(name === "TimeoutError" || name === "AbortError" ? "timeout" : "network");
-  }
-  if (!response.ok) {
-    if (response.status === 429) throw new TranslationProviderError("rate_limit", response.status);
-    if (response.status === 403) throw new TranslationProviderError("provider", response.status);
-    throw new TranslationProviderError("http", response.status);
-  }
-
-  let result: {
-    responseStatus?: number | string;
-    responseDetails?: string;
-    responseData?: { translatedText?: string; detectedLanguage?: string };
-  };
-  try {
-    result = await response.json() as typeof result;
-  } catch {
-    throw new TranslationProviderError("invalid_response");
-  }
-  if (Number(result.responseStatus) !== 200) {
-    if (Number(result.responseStatus) === 429) throw new TranslationProviderError("rate_limit", 429);
-    throw providerErrorFromDetail(result.responseDetails);
-  }
-  if (typeof result.responseData?.translatedText !== "string") {
-    throw new TranslationProviderError("invalid_response");
-  }
-
-  const sourceLanguage = result.responseData.detectedLanguage?.toLowerCase() ?? "unknown";
-  if (sourceLanguage === "ar" || sourceLanguage.startsWith("ar-")) {
-    if (!isArabicText(text)) throw new TranslationProviderError("language_detection");
-    return { text, sourceLanguage: "ar", translated: false };
-  }
-  const translatedText = result.responseData.translatedText;
-  if (!translatedText.trim()) throw new TranslationProviderError("empty_translation");
-  return { text: translatedText, sourceLanguage, translated: true };
-}
-
-function splitByUtf8Bytes(text: string, maxBytes = MAX_QUERY_BYTES): string[] {
+function splitByUtf8Bytes(text: string, maxBytes = MAX_CHUNK_BYTES): string[] {
   const tokens = text.match(/\s+|[^\s]+/gu) ?? [];
   const chunks: string[] = [];
   let current = "";
@@ -186,25 +184,36 @@ async function translatePlainText(
         continue;
       }
       for (const chunk of splitByUtf8Bytes(line)) {
-        if (!chunk.trim() || isArabicText(chunk) || !/\p{L}/u.test(chunk)) {
-          result += chunk;
-          if (isArabicText(chunk)) sourceLanguage = sourceLanguage === "unknown" ? "ar" : sourceLanguage;
-          continue;
-        }
-        const leading = chunk.match(/^\s+/u)?.[0] ?? "";
-        const trailing = chunk.match(/\s+$/u)?.[0] ?? "";
-        const core = chunk.slice(leading.length, trailing ? -trailing.length : undefined);
-        if (!core) {
+        if (!chunk.trim() || !/\p{L}/u.test(chunk)) {
           result += chunk;
           continue;
         }
-        const translatedChunk = await translateChunk(core);
-        result += leading + translatedChunk.text + trailing;
-        if (translatedChunk.translated) translated = true;
-        if (translatedChunk.translated && translatedChunk.sourceLanguage !== "unknown") {
-          sourceLanguage = translatedChunk.sourceLanguage;
-        } else if (sourceLanguage === "unknown" && translatedChunk.sourceLanguage !== "unknown") {
-          sourceLanguage = translatedChunk.sourceLanguage;
+        assertSupportedScripts(chunk);
+        const runs = chunk.split(/([\p{Script=Arabic}]+)/gu);
+        for (const run of runs) {
+          if (!run || !/\p{L}/u.test(run)) {
+            result += run;
+            continue;
+          }
+          if (isArabicText(run)) {
+            result += run;
+            if (sourceLanguage === "unknown") sourceLanguage = "ar";
+            continue;
+          }
+          if (!latinLetterPattern.test(run)) throw new TranslationEngineError("unsupported_language");
+          const leading = run.match(/^\s+/u)?.[0] ?? "";
+          const trailing = run.match(/\s+$/u)?.[0] ?? "";
+          const core = run.slice(leading.length, trailing ? -trailing.length : undefined);
+          if (!core) {
+            result += run;
+            continue;
+          }
+          const translatedChunk = await translateChunk(core);
+          result += leading + translatedChunk.text + trailing;
+          if (translatedChunk.translated) {
+            translated = true;
+            sourceLanguage = "en";
+          }
         }
       }
     }
@@ -270,16 +279,16 @@ async function translateParts(
 export async function translateToArabic(
   text: string,
   entities: TelegramTextEntity[] = [],
-  fetcher: FetchLike = fetch,
+  translateChunk: ChunkTranslator = translateArgosChunk,
 ): Promise<TranslationResult> {
-  return translateParts(text, entities, (chunk) => requestMyMemory(chunk, fetcher));
+  return translateParts(text, entities, (chunk) => translateCachedChunk(chunk, translateChunk));
 }
 
 export async function translateMessageToArabic(
   messageId: number,
   text: string,
   entities: TelegramTextEntity[] = [],
-  fetcher: FetchLike = fetch,
+  translateChunk: ChunkTranslator = translateArgosChunk,
 ): Promise<TranslationResult> {
   const cacheTranslation = async (chunk: string): Promise<ProviderTranslation> => {
     const inputHash = createHash("sha256").update(chunk).digest("hex");
@@ -290,10 +299,11 @@ export async function translateMessageToArabic(
       [messageId, PROVIDER, MODEL, TARGET_LANGUAGE, inputHash],
     );
     if (typeof cached.rows[0]?.translated_text === "string") {
-      return { text: cached.rows[0].translated_text, sourceLanguage: "unknown", translated: true };
+      rememberTranslation(translationCacheKey(chunk), cached.rows[0].translated_text);
+      return { text: cached.rows[0].translated_text, sourceLanguage: "en", translated: true };
     }
 
-    const translation = await requestMyMemory(chunk, fetcher);
+    const translation = await translateCachedChunk(chunk, translateChunk);
     if (translation.translated) {
       await pool.query(
         `INSERT INTO message_translations(

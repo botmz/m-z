@@ -11,6 +11,8 @@ import { OneTimeSecretGate } from "./one-time-secret-gate";
 import { signInWithQrCode } from "./telegram-qr-sign-in";
 import { submitTelegramQrPassword as acceptQrPassword } from "./telegram-qr-password";
 import { recoverTelegramReaderSession } from "./telegram-session-recovery";
+import { logger } from "./logger";
+import { recordQueueMetric } from "./queue-metrics";
 
 let client: TelegramClient | undefined;
 let starting: Promise<void> | undefined;
@@ -176,18 +178,31 @@ export async function ingest(source: Channel, message: Api.Message, transactionC
       ON CONFLICT(source_key,telegram_message_id) DO NOTHING RETURNING id`,
     [source.id, source.username, message.id, originalText, hasMedia, mediaKind ?? "none",
       media?.buffer ?? null, media?.mimeType ?? null, media?.filename ?? null, JSON.stringify(originalEntities)]);
+    let queuedDeliveries = 0;
     if (rows[0]) {
-      await connection.query(`INSERT INTO message_deliveries(message_id,destination_id,destination_key,translation_status)
+      const queued = await connection.query(`INSERT INTO message_deliveries(message_id,destination_id,destination_key,translation_status)
         SELECT $1,d.id,d.username,
           CASE WHEN COALESCE((SELECT value->>'translationEnabled' FROM app_settings WHERE key='settings'),'false')='true'
             THEN 'pending_translation' ELSE 'not_requested' END
         FROM routing_rules r JOIN destination_channels d ON d.id=r.destination_id
         WHERE r.source_id=$2 AND d.enabled=true ON CONFLICT(message_id,destination_key) DO NOTHING`, [rows[0].id, source.id]);
+      queuedDeliveries = queued.rowCount ?? queued.rows.length;
     }
     // Only the ordered catch-up scan advances the durable cursor. Push updates can arrive out of order.
     await connection.query(`UPDATE source_channels SET
       last_message_at=now(),status='ready',last_error=NULL WHERE id=$1`, [source.id]);
     if (ownsConnection) await connection.query("COMMIT");
+    if (rows[0]) {
+      recordQueueMetric("receivedMessages");
+      recordQueueMetric("queuedDeliveries", queuedDeliveries);
+      logger.info({
+        source: source.username,
+        telegramMessageId: message.id,
+        queuedDeliveries,
+        translationPending: queuedDeliveries > 0,
+        hasMedia,
+      }, "Stored new source message in the persistent delivery queue");
+    }
   } catch (e) {
     if (ownsConnection) await connection.query("ROLLBACK");
     throw e;
