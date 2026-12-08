@@ -140,6 +140,11 @@ test("an English-only model response is rejected as an invalid translation", asy
   );
 });
 
+test("a single untranslatable token such as a ticker is kept instead of failing the message", async () => {
+  const result = await translateToArabic("BTC/USDT", [], async input => input);
+  assert.equal(result.text, "BTC/USDT");
+});
+
 test("translation test endpoint uses the validated preview response", async () => {
   const app = express();
   app.use(express.json(), createTranslationRouter(async (text) => ({
