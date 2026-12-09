@@ -218,6 +218,7 @@ export async function processDelivery(id: number, {
         "translated_argos",
         "translated_libretranslate",
         "unchanged_arabic",
+        "unchanged_unsupported_language",
         "original_fallback",
       ].includes(delivery.translation_status);
       let translation = null as Awaited<ReturnType<typeof translate>> | null;
@@ -279,7 +280,9 @@ export async function processDelivery(id: number, {
       const sourceText = translation?.text ?? delivery.text;
       const sourceEntities = translation?.entities ?? delivery.entities;
       const translationStatus = originalFallbackReason
-        ? "original_fallback"
+        ? originalFallbackReason === "unsupported_language"
+          ? "unchanged_unsupported_language"
+          : "original_fallback"
         : translation
           ? translation.translated ? "translated_libretranslate" : translation.sourceLanguage === "ar" ? "unchanged_arabic" : "not_needed"
           : shouldTranslate ? "not_needed" : "not_requested";

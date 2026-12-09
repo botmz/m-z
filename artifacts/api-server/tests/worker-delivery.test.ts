@@ -632,6 +632,58 @@ test("the durable worker translates with configured LibreTranslate and preserves
   }
 });
 
+test("a fake LibreTranslate outage holds a Bullish message until service recovery", async () => {
+  const previousUrl = process.env.TRANSLATE_API_URL;
+  const app = express();
+  const attemptedQueries: string[] = [];
+  let available = false;
+  app.use(express.json());
+  app.post("/translate", (request, response) => {
+    const query = (request.body as { q: string }).q;
+    attemptedQueries.push(query);
+    assert.equal(query.includes("Bullish"), false, "the financial glossary must run before the provider");
+    if (!available) {
+      response.status(503).json({ error: "temporary test outage" });
+      return;
+    }
+    response.json({ translatedText: "ارتفعت أسعار الذهب اليوم." });
+  });
+  const server = app.listen(0, "127.0.0.1");
+  await new Promise<void>(resolve => server.once("listening", resolve));
+  const address = server.address();
+  assert(address && typeof address !== "string");
+  process.env.TRANSLATE_API_URL = `http://127.0.0.1:${address.port}`;
+  try {
+    await fixture("Bullish gold prices rose today.", async f => {
+      await f.setTranslationPending();
+      const sent: string[] = [];
+      const api = async (_method: string, body: any) => {
+        sent.push(body.text);
+        return { message_id: 917 };
+      };
+
+      await processDelivery(f.id, { workerEnabled, api });
+      assert.equal(attemptedQueries.length, 4, "LibreTranslate retries temporary 5xx failures");
+      assert.deepEqual(sent, [], "the English source must not be sent while translation is unavailable");
+      assert.equal((await f.state()).status, "retrying");
+      assert.equal((await f.state()).translation_status, "pending_translation");
+
+      available = true;
+      await pool.query("UPDATE message_deliveries SET next_attempt_at=now() WHERE id=$1", [f.id]);
+      await processDelivery(f.id, { workerEnabled, api });
+      assert.deepEqual(sent, ["صعودي ارتفعت أسعار الذهب اليوم."]);
+      assert.equal((await f.state()).status, "sent");
+      assert.equal((await f.state()).translation_status, "translated_libretranslate");
+      assert.ok(attemptedQueries.every(query => query === "gold prices rose today."));
+    });
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    if (previousUrl === undefined) delete process.env.TRANSLATE_API_URL;
+    else process.env.TRANSLATE_API_URL = previousUrl;
+  }
+});
+
 test("newly queued Arabic messages are passed through unchanged", async () => {
   await fixture("نص عربي يبقى كما هو", async (f) => {
     await f.setTranslationPending();
@@ -786,7 +838,7 @@ test("unsupported-language messages pass through unchanged without blocking deli
     });
     assert.deepEqual(sent, ["Привет мир"]);
     assert.equal((await f.state()).status, "sent");
-    assert.equal((await f.state()).translation_status, "original_fallback");
+    assert.equal((await f.state()).translation_status, "unchanged_unsupported_language");
   });
 });
 
