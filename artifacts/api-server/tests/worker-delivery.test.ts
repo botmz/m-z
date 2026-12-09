@@ -695,6 +695,41 @@ test("LibreTranslate outage forwards the original and does not stop delivery", a
   });
 });
 
+test("HTTP 429 from LibreTranslate sends the original once instead of stalling the queue", async () => {
+  const previousUrl = process.env.TRANSLATE_API_URL;
+  const app = express();
+  app.use(express.json());
+  app.post("/translate", (_request, response) => {
+    response.set("Retry-After", "2").status(429).json({ error: "rate limit" });
+  });
+  const server = app.listen(0, "127.0.0.1");
+  await new Promise<void>(resolve => server.once("listening", resolve));
+  const address = server.address();
+  assert(address && typeof address !== "string");
+  process.env.TRANSLATE_API_URL = `http://127.0.0.1:${address.port}`;
+  try {
+    await fixture("Gold prices rose after the latest market update.", async (f) => {
+      await f.setTranslationPending();
+      const sent: string[] = [];
+      await processDelivery(f.id, {
+        workerEnabled,
+        api: async (_method: string, body: any) => {
+          sent.push(body.text);
+          return { message_id: 914 };
+        },
+      });
+      assert.deepEqual(sent, ["Gold prices rose after the latest market update."]);
+      assert.equal((await f.state()).status, "sent");
+      assert.equal((await f.state()).translation_status, "original_fallback");
+    });
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    if (previousUrl === undefined) delete process.env.TRANSLATE_API_URL;
+    else process.env.TRANSLATE_API_URL = previousUrl;
+  }
+});
+
 test("invalid LibreTranslate output falls back once and the next delivery is translated", async () => {
   await fixture("An English message with no valid Arabic result yet", async (first) => {
     await first.setTranslationPending();

@@ -26,4 +26,3 @@ packages = ["pkg-config"]
 [userenv]
 
 [userenv.shared]
-TRANSLATE_API_URL = "https://libretranslatelibretranslatelatest-production-2d727c60.up.railway.app"
