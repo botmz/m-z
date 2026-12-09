@@ -156,7 +156,7 @@ test("clearing the temporary cache does not cancel an in-flight translation", as
   assert.equal(translationMemoryCacheStats().inFlight, 0);
 });
 
-test("translation service errors stay explicit for the worker's fallback policy", async () => {
+test("translation service errors stay explicit and cannot expose source text", async () => {
   await assert.rejects(
     translateToArabic("Private English message", [], async () => {
       throw new TranslationEngineError("service_unavailable");
@@ -262,7 +262,7 @@ test("translation test endpoint returns the service's safe diagnostic", async ()
     });
     assert.equal(response.status, 502);
     assert.deepEqual(await response.json(), {
-      error: "تعذر الاتصال بخدمة LibreTranslate؛ سيُرسل النص الأصلي دون تعديل.",
+      error: "تعذر الاتصال بخدمة LibreTranslate. لن يُرسل النص دون ترجمة. ستبقى الرسالة في الطابور وتُعاد المحاولة تلقائياً.",
     });
   } finally {
     server.closeAllConnections();

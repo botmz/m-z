@@ -196,41 +196,19 @@ export async function processDelivery(id: number, {
         "unchanged_arabic",
       ].includes(delivery.translation_status);
       let translation = null as Awaited<ReturnType<typeof translate>> | null;
-      let originalAfterTranslationFailure = false;
       if (shouldTranslate && routeContent.showText && delivery.text) {
         logger.info({ deliveryId: id, messageId: delivery.message_id }, "Starting LibreTranslate request");
-        try {
-          translation = await translate(delivery.message_id, delivery.text, delivery.entities ?? []);
-        } catch (error) {
-          if (!(error instanceof TranslationEngineError)) throw error;
-          originalAfterTranslationFailure = true;
-          translation = {
-            text: delivery.text,
-            entities: delivery.entities ?? [],
-            sourceLanguage: "en",
-            translated: false,
-          };
-          recordQueueMetric("translationFallbacks");
-          logger.warn({
-            deliveryId: id,
-            reason: error.reason,
-            retryable: error.retryable,
-          }, "Translation failed; sending the original text unchanged");
-        }
-        if (!originalAfterTranslationFailure && translation.translated) recordQueueMetric("translatedMessages");
-        if (!originalAfterTranslationFailure) {
-          logger.info({
-            deliveryId: id,
-            sourceLanguage: translation.sourceLanguage,
-            translated: translation.translated,
-          }, "LibreTranslate request finished");
-        }
+        translation = await translate(delivery.message_id, delivery.text, delivery.entities ?? []);
+        if (translation.translated) recordQueueMetric("translatedMessages");
+        logger.info({
+          deliveryId: id,
+          sourceLanguage: translation.sourceLanguage,
+          translated: translation.translated,
+        }, "LibreTranslate request finished");
       }
       const sourceText = translation?.text ?? delivery.text;
       const sourceEntities = translation?.entities ?? delivery.entities;
-      const translationStatus = originalAfterTranslationFailure
-        ? "original_fallback"
-        : translation
+      const translationStatus = translation
         ? translation.translated ? "translated_libretranslate" : translation.sourceLanguage === "ar" ? "unchanged_arabic" : "not_needed"
         : shouldTranslate ? "not_needed" : "not_requested";
       const composed = await compose(
@@ -368,6 +346,7 @@ export async function processDelivery(id: number, {
     if (status === "retrying") recordQueueMetric("retryingDeliveries");
     if (status === "failed") recordQueueMetric("failedDeliveries");
     if (translationFailure) {
+      recordQueueMetric("translationFailures");
       logger.warn({
         deliveryId: id,
         reason: e.reason,

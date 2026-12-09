@@ -675,27 +675,67 @@ test("messages queued before translation is enabled keep the original text", asy
   });
 });
 
-test("LibreTranslate outage forwards the original and does not stop delivery", async () => {
+test("LibreTranslate outage keeps the message queued and lets later messages continue", async () => {
   await fixture("English text that must be translated", async (f) => {
     await f.setTranslationPending();
     const sent: string[] = [];
+    let translationCalls = 0;
     await processDelivery(f.id, {
       workerEnabled,
       api: async (_method: string, body: any) => {
         sent.push(body.text);
         return { message_id: 914 };
       },
-      translate: async () => { throw new TranslationEngineError("service_unavailable"); },
+      translate: async () => {
+        translationCalls += 1;
+        throw new TranslationEngineError("service_unavailable");
+      },
     });
-    const state = await f.state();
-    assert.deepEqual(sent, ["English text that must be translated"]);
-    assert.equal(state.status, "sent");
-    assert.equal(state.translation_status, "original_fallback");
-    assert.equal(state.error, null);
+    const waiting = await f.state();
+    assert.deepEqual(sent, []);
+    assert.equal(waiting.status, "retrying");
+    assert.equal(waiting.translation_status, "pending_translation");
+    assert.match(waiting.error, /لن يُرسل النص دون ترجمة/u);
+
+    await fixture("A later English message while the service recovers", async (next) => {
+      await next.setTranslationPending();
+      const laterSends: string[] = [];
+      await processDelivery(next.id, {
+        workerEnabled,
+        api: async (_method: string, body: any) => {
+          laterSends.push(body.text);
+          return { message_id: 915 };
+        },
+        translate: async () => ({
+          text: "رسالة لاحقة مترجمة",
+          entities: [],
+          sourceLanguage: "en",
+          translated: true,
+        }),
+      });
+      assert.deepEqual(laterSends, ["رسالة لاحقة مترجمة"]);
+      assert.equal((await next.state()).status, "sent");
+    });
+
+    await pool.query("UPDATE message_deliveries SET next_attempt_at=now() WHERE id=$1", [f.id]);
+    await processDelivery(f.id, {
+      workerEnabled,
+      api: async (_method: string, body: any) => {
+        sent.push(body.text);
+        return { message_id: 916 };
+      },
+      translate: async () => {
+        translationCalls += 1;
+        return { text: "أصبحت الترجمة متاحة الآن", entities: [], sourceLanguage: "en", translated: true };
+      },
+    });
+    assert.deepEqual(sent, ["أصبحت الترجمة متاحة الآن"]);
+    assert.equal(translationCalls, 2);
+    assert.equal((await f.state()).status, "sent");
   });
 });
 
-test("HTTP 429 from LibreTranslate sends the original once instead of stalling the queue", async () => {
+test("HTTP 429 from LibreTranslate leaves the message queued without sending English", async () => {
   const previousUrl = process.env.TRANSLATE_API_URL;
   const app = express();
   app.use(express.json());
@@ -718,9 +758,11 @@ test("HTTP 429 from LibreTranslate sends the original once instead of stalling t
           return { message_id: 914 };
         },
       });
-      assert.deepEqual(sent, ["Gold prices rose after the latest market update."]);
-      assert.equal((await f.state()).status, "sent");
-      assert.equal((await f.state()).translation_status, "original_fallback");
+      assert.deepEqual(sent, []);
+      const state = await f.state();
+      assert.equal(state.status, "retrying");
+      assert.equal(state.translation_status, "pending_translation");
+      assert.ok(new Date(state.next_attempt_at).getTime() > Date.now());
     });
   } finally {
     server.closeAllConnections();
@@ -730,7 +772,7 @@ test("HTTP 429 from LibreTranslate sends the original once instead of stalling t
   }
 });
 
-test("invalid LibreTranslate output falls back once and the next delivery is translated", async () => {
+test("invalid LibreTranslate output stays queued and later messages are still translated", async () => {
   await fixture("An English message with no valid Arabic result yet", async (first) => {
     await first.setTranslationPending();
     const firstSends: string[] = [];
@@ -743,11 +785,11 @@ test("invalid LibreTranslate output falls back once and the next delivery is tra
       translate: async () => { throw new TranslationEngineError("invalid_translation"); },
     });
 
-    const failed = await first.state();
-    assert.equal(failed.status, "sent");
-    assert.equal(failed.translation_status, "original_fallback");
-    assert.deepEqual(firstSends, ["An English message with no valid Arabic result yet"]);
-    assert.equal(failed.error, null);
+    const waiting = await first.state();
+    assert.equal(waiting.status, "retrying");
+    assert.equal(waiting.translation_status, "pending_translation");
+    assert.deepEqual(firstSends, []);
+    assert.match(waiting.error, /لن يُرسل النص دون ترجمة/u);
 
     await fixture("A later English message after the invalid result", async (next) => {
       await next.setTranslationPending();
@@ -768,32 +810,48 @@ test("invalid LibreTranslate output falls back once and the next delivery is tra
       assert.deepEqual(sent, ["رسالة تالية مترجمة"]);
       assert.equal((await next.state()).status, "sent");
     });
+
+    await pool.query("UPDATE message_deliveries SET next_attempt_at=now() WHERE id=$1", [first.id]);
+    await processDelivery(first.id, {
+      workerEnabled,
+      api: async (_method: string, body: any) => {
+        firstSends.push(body.text);
+        return { message_id: 918 };
+      },
+      translate: async () => ({
+        text: "رسالة إنجليزية تُرجمت بعد المحاولة",
+        entities: [],
+        sourceLanguage: "en",
+        translated: true,
+      }),
+    });
+    assert.deepEqual(firstSends, ["رسالة إنجليزية تُرجمت بعد المحاولة"]);
+    assert.equal((await first.state()).status, "sent");
   });
 });
 
-test("LibreTranslate failure falls back to the original even after many attempts", async () => {
+test("retryable translation failures remain queued after many attempts", async () => {
   await fixture("English text that must be translated", async (f) => {
     await f.setTranslationPending();
     await pool.query("UPDATE message_deliveries SET attempts=20 WHERE id=$1", [f.id]);
-    let sendCalls = 0;
+    const sent: string[] = [];
     await processDelivery(f.id, {
       workerEnabled,
-      api: async () => {
-        sendCalls += 1;
+      api: async (_method: string, body: any) => {
+        sent.push(body.text);
         return { message_id: 915 };
       },
       translate: async () => { throw new TranslationEngineError("service_unavailable"); },
     });
     const state = await f.state();
-    assert.equal(sendCalls, 1);
-    assert.equal(state.status, "sent");
-    assert.equal(state.translation_status, "original_fallback");
-    assert.equal(state.error, null);
+    assert.deepEqual(sent, []);
+    assert.equal(state.status, "retrying");
+    assert.equal(state.translation_status, "pending_translation");
   });
 });
 
-test("Telegram retries reuse the saved original fallback without retrying translation", async () => {
-  await fixture("A message with an unavailable translation service", async (f) => {
+test("Telegram retries reuse the saved Arabic translation without translating again", async () => {
+  await fixture("A translated message after a temporary Telegram error", async (f) => {
     await f.setTranslationPending();
     const sent: string[] = [];
     let translationCalls = 0;
@@ -805,11 +863,16 @@ test("Telegram retries reuse the saved original fallback without retrying transl
       },
       translate: async () => {
         translationCalls += 1;
-        throw new TranslationEngineError("service_unavailable");
+        return {
+          text: "رسالة مترجمة محفوظة",
+          entities: [],
+          sourceLanguage: "en",
+          translated: true,
+        };
       },
     });
     assert.equal((await f.state()).status, "retrying");
-    assert.deepEqual(sent, ["A message with an unavailable translation service"]);
+    assert.deepEqual(sent, ["رسالة مترجمة محفوظة"]);
     await pool.query("UPDATE message_deliveries SET next_attempt_at=now() WHERE id=$1", [f.id]);
     await processDelivery(f.id, {
       workerEnabled,
@@ -817,15 +880,15 @@ test("Telegram retries reuse the saved original fallback without retrying transl
         sent.push(body.text);
         return { message_id: 923 };
       },
-      translate: async () => { throw new Error("saved fallback must not translate again"); },
+      translate: async () => { throw new Error("saved translation must not run again"); },
     });
     assert.deepEqual(sent, [
-      "A message with an unavailable translation service",
-      "A message with an unavailable translation service",
+      "رسالة مترجمة محفوظة",
+      "رسالة مترجمة محفوظة",
     ]);
     assert.equal(translationCalls, 1);
     assert.equal((await f.state()).status, "sent");
-    assert.equal((await f.state()).translation_status, "original_fallback");
+    assert.equal((await f.state()).translation_status, "translated_libretranslate");
   });
 });
 
