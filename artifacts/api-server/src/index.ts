@@ -6,7 +6,6 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { startWorker, stopWorker } from "./lib/worker";
 import { startScheduledWorker, stopScheduledWorker } from "./lib/scheduled-worker";
-import { stopTranslationEngine } from "./lib/argos-translation";
 import { pool, safeError } from "./lib/store";
 import { bootstrapTranslationEnabledOnce } from "./lib/translation-bootstrap";
 
@@ -40,9 +39,9 @@ if (process.env.ARGOS_ENABLE_TRANSLATION_ON_START === "true") {
       query => pool.query(query),
       true,
     );
-    logger.info({ enabled }, "Applied one-time Argos translation activation");
+    logger.info({ enabled }, "Applied one-time translation activation");
   } catch (error) {
-    logger.error({ message: safeError(error) }, "Could not apply one-time Argos translation activation");
+    logger.error({ message: safeError(error) }, "Could not apply one-time translation activation");
   }
 }
 const server = app.listen(port, "0.0.0.0", (err) => {
@@ -59,7 +58,7 @@ const server = app.listen(port, "0.0.0.0", (err) => {
   startScheduledWorker();
 });
 const shutdown = () => {
-  void Promise.allSettled([stopWorker(), stopScheduledWorker(), stopTranslationEngine()])
+  void Promise.allSettled([stopWorker(), stopScheduledWorker()])
     .finally(() => server.close(() => process.exit(0)));
 };
 process.once("SIGTERM", shutdown);

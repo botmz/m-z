@@ -8,7 +8,6 @@ import { resolveWorkerHealth, type WorkerHeartbeat } from "./worker-health";
 import { normalizeRouteContentSettings, routeContentSettingsKey, routeAllowsMedia, isRouteMessageExcluded } from "./route-content";
 import { processPendingSignature, recordCompletedDeliverySignature, recoverInterruptedSignatures } from "./signature-worker";
 import { translateMessageToArabic, TranslationEngineError, translationMemoryCacheStats } from "./translation";
-import { argosWorkerStats, warmTranslationModel } from "./argos-translation";
 import { recordQueueMetric, takeQueueMetricSnapshot } from "./queue-metrics";
 import type { PoolClient } from "@workspace/db";
 
@@ -21,7 +20,6 @@ let blockedUntil = 0;
 let lastRuntimeMetrics = 0;
 let metricsWindowStartedAt = Date.now();
 let previousNodeCpu = process.cpuUsage();
-let previousArgosCpuSeconds: number | null = null;
 export const workerState = { status: "stopped", detail: "عامل المعالجة متوقف", checkedAt: null as string | null };
 type Part = { method: "sendMessage" | "sendPhoto" | "sendVideo" | "sendMedia"; text: string; html?: string; hideSourceLink?: boolean; removeLinks?: boolean; linkPolicyVersion?: number; contentSettingsHash?: string };
 
@@ -56,11 +54,9 @@ async function reportRuntimeMetrics(now: number) {
       systemMs: Math.max(0, cpu.system - previousNodeCpu.system) / 1000,
     };
     previousNodeCpu = cpu;
-    const argos = argosWorkerStats();
-    const argosCpuSinceLastReport = argos.cpuSeconds === null || previousArgosCpuSeconds === null
-      ? null
-      : Math.max(0, argos.cpuSeconds - previousArgosCpuSeconds);
-    if (argos.cpuSeconds !== null) previousArgosCpuSeconds = argos.cpuSeconds;
+    const translationServiceConfigured = Boolean(
+      process.env.TRANSLATE_API_URL?.trim() && process.env.TRANSLATE_API_KEY?.trim(),
+    );
     logger.info({
       windowSeconds: Math.max(1, Math.round((now - metricsWindowStartedAt) / 1000)),
       ...counters,
@@ -68,10 +64,9 @@ async function reportRuntimeMetrics(now: number) {
       memory: {
         nodeRssMB: Math.round(memory.rss / 1024 / 1024),
         nodeHeapUsedMB: Math.round(memory.heapUsed / 1024 / 1024),
-        argosWorkerRssMB: argos.rssBytes === null ? null : Math.round(argos.rssBytes / 1024 / 1024),
       },
-      cpu: { node: nodeCpuSinceLastReport, argosSeconds: argosCpuSinceLastReport },
-      argos: { running: argos.running, pendingRequests: argos.pendingRequests },
+      cpu: { node: nodeCpuSinceLastReport },
+      translationServiceConfigured,
       translationCache: translationMemoryCacheStats(),
     }, "Five-minute Telegram queue and resource summary");
     lastRuntimeMetrics = now;
@@ -193,10 +188,16 @@ export async function processDelivery(id: number, {
       plan = null;
     }
     if (!plan) {
-      const shouldTranslate = ["pending_translation", "translated_mymemory", "translated_argos", "unchanged_arabic"].includes(delivery.translation_status);
+      const shouldTranslate = [
+        "pending_translation",
+        "translated_mymemory",
+        "translated_argos",
+        "translated_libretranslate",
+        "unchanged_arabic",
+      ].includes(delivery.translation_status);
       let translation = null as Awaited<ReturnType<typeof translate>> | null;
       if (shouldTranslate && routeContent.showText && delivery.text) {
-        logger.info({ deliveryId: id, messageId: delivery.message_id }, "Starting local Argos translation");
+        logger.info({ deliveryId: id, messageId: delivery.message_id }, "Starting LibreTranslate request");
         try {
           translation = await translate(delivery.message_id, delivery.text, delivery.entities ?? []);
         } catch (error) {
@@ -208,12 +209,12 @@ export async function processDelivery(id: number, {
           deliveryId: id,
           sourceLanguage: translation.sourceLanguage,
           translated: translation.translated,
-        }, "Local Argos translation finished");
+        }, "LibreTranslate request finished");
       }
       const sourceText = translation?.text ?? delivery.text;
       const sourceEntities = translation?.entities ?? delivery.entities;
       const translationStatus = translation
-        ? translation.translated ? "translated_argos" : translation.sourceLanguage === "ar" ? "unchanged_arabic" : "not_needed"
+        ? translation.translated ? "translated_libretranslate" : translation.sourceLanguage === "ar" ? "unchanged_arabic" : "not_needed"
         : shouldTranslate ? "not_needed" : "not_requested";
       const composed = await compose(
         source,
@@ -329,7 +330,12 @@ export async function processDelivery(id: number, {
     const status = ambiguous ? "unknown" : held ? "held" :
       permanent || (translationFailure && !e.retryable) ||
       (!translationFailure && delivery.attempts >= config.maxAttempts) ? "failed" : "retrying";
-    const floodDelay = e instanceof TelegramApiError ? e.retryAfter : typeof e.seconds === "number" ? e.seconds : 0;
+    const providerRetryDelay = translationFailure && typeof e.retryAfterSeconds === "number"
+      ? e.retryAfterSeconds
+      : 0;
+    const floodDelay = e instanceof TelegramApiError
+      ? e.retryAfter
+      : providerRetryDelay || (typeof e.seconds === "number" ? e.seconds : 0);
     const delay = floodDelay > 0
       ? floodDelay + 1
       : translationFailure
@@ -411,7 +417,7 @@ async function tick() {
     logger.error({ message: safeError(e) }, "Worker tick failed");
   } finally { loopBusy = false; }
 }
-async function releaseTranslationsWaitingForArgos() {
+async function releaseTranslationRetries() {
   const retrying = await pool.query(
     `UPDATE message_deliveries
      SET next_attempt_at=now(),updated_at=now()
@@ -429,7 +435,7 @@ async function releaseTranslationsWaitingForArgos() {
     logger.info({
       releasedDeliveries,
       requeuedInvalidTranslations,
-    }, "Released translation retries after Argos became ready");
+    }, "Released queued translations for retry after worker startup");
   }
 }
 export function startWorker() {
@@ -438,17 +444,18 @@ export function startWorker() {
   interval = setInterval(() => void tick(), 2000);
   void settings().then(config => {
     if (config.translationEnabled) {
-      return warmTranslationModel().then(() => releaseTranslationsWaitingForArgos().catch(error => {
-        logger.warn({ message: safeError(error) }, "Could not release translation retries after Argos became ready");
-      })).catch(error => {
-        logger.warn({
-          reason: error instanceof TranslationEngineError ? error.reason : "initialization_failed",
-        }, "Argos model warm-up deferred; source reception continues and translations remain queued");
+      logger.info({
+        translationServiceConfigured: Boolean(
+          process.env.TRANSLATE_API_URL?.trim() && process.env.TRANSLATE_API_KEY?.trim(),
+        ),
+      }, "LibreTranslate selected; Telegram reception does not wait for translation service");
+      return releaseTranslationRetries().catch(error => {
+        logger.warn({ message: safeError(error) }, "Could not release queued translations for retry");
       });
     }
     return undefined;
   }).catch(error => {
-    logger.warn({ message: safeError(error) }, "Could not read translation setting during Argos warm-up");
+    logger.warn({ message: safeError(error) }, "Could not read translation setting during LibreTranslate startup");
   });
   void tick();
 }

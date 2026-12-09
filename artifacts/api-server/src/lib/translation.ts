@@ -1,18 +1,19 @@
 import { createHash } from "node:crypto";
 import { pool } from "./store";
 import type { TelegramTextEntity } from "./source-reference";
-import { translateArgosChunk, TranslationEngineError } from "./argos-translation";
+import { translateLibreTranslateChunk } from "./libretranslate";
+import { TranslationEngineError } from "./translation-errors";
 import { logger } from "./logger";
-export { TranslationEngineError } from "./argos-translation";
+export { TranslationEngineError } from "./translation-errors";
 
-const PROVIDER = "argos-translate";
-const MODEL = "argos-en-ar-1.0-ctranslate2";
+const PROVIDER = "libretranslate";
+const MODEL = "libretranslate-en-ar-v1";
 const TARGET_LANGUAGE = "ar";
 const MAX_CHUNK_BYTES = 1_800;
 const CACHE_TTL_MS = 5 * 60_000;
 const CACHE_MAX_BYTES = 8 * 1024 * 1024;
 const FALLBACK_MAX_DEPTH = 3;
-const urlPattern = /((?:https?:\/\/|www\.)[^\s<>"'()[\]{}]+|(?<![\p{L}\p{N}_@])(?:[\p{L}\p{N}-]+\.)+[\p{L}]{2,}(?:\/[^\s<>"'()[\]{}]*)?)/giu;
+const protectedTokenPattern = /((?:[hH][tT][tT][pP][sS]?:\/\/|[wW][wW][wW]\.)[^\s<>"'()[\]{}]+|(?<![\p{L}\p{N}_])[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,}|(?<![\p{L}\p{N}_])@[A-Za-z0-9_]{3,}|(?<![A-Za-z0-9])(?:XAUUSD|XAGUSD|EURUSD|GBPUSD|USDJPY|BTCUSDT|ETHUSDT|BTC|ETH|XAU|XAG|USDT|USDC|BNB|SOL|XRP|ADA|DOGE|DOT|LTC|USD|EUR|GBP|JPY|CAD|AUD|CHF|CNY|SAR|ILS)(?![A-Za-z0-9])|(?<![\p{L}\p{N}])[$€£¥]?\s*[+-]?\d+(?:,\d{3})*(?:\.\d+)?(?:[/:.-]\d+)*(?:\s?%|\s*(?:USD|EUR|GBP|JPY|CAD|AUD|CHF|CNY|SAR|ILS))?(?![\p{L}\p{N}])|(?<![\p{L}\p{N}_])(?:[\p{L}\p{N}-]+\.)+[\p{L}]{2,}(?:\/[^\s<>"'()[\]{}]*)?)/gu;
 const arabicLetterPattern = /\p{Script=Arabic}/u;
 const latinLetterPattern = /\p{Script=Latin}/u;
 const nonArabicArabicScriptPattern = /[پچژگڤٹڈڑںھہۓےۀەککی]/u;
@@ -134,7 +135,7 @@ async function translateWithFallback(
   logger.info({
     inputBytes: Buffer.byteLength(text, "utf8"),
     depth: depth + 1,
-  }, "Recovered an invalid Argos result by translating smaller chunks");
+  }, "Recovered an invalid translation result by translating smaller chunks");
   return translatedLeft + separator + translatedRight;
 }
 
@@ -206,15 +207,15 @@ function splitByUtf8Bytes(text: string, maxBytes = MAX_CHUNK_BYTES): string[] {
   return chunks;
 }
 
-function splitAroundUrls(text: string): string[] {
-  return text.split(urlPattern);
+function splitAroundProtectedTokens(text: string): string[] {
+  return text.split(protectedTokenPattern);
 }
 
 async function translatePlainText(
   text: string,
   translateChunk: (chunk: string) => Promise<ProviderTranslation>,
 ): Promise<ProviderTranslation> {
-  const urlPieces = splitAroundUrls(text);
+  const urlPieces = splitAroundProtectedTokens(text);
   let result = "";
   let translated = false;
   let sourceLanguage = "unknown";
@@ -326,7 +327,7 @@ async function translateParts(
 export async function translateToArabic(
   text: string,
   entities: TelegramTextEntity[] = [],
-  translateChunk: ChunkTranslator = translateArgosChunk,
+  translateChunk: ChunkTranslator = translateLibreTranslateChunk,
 ): Promise<TranslationResult> {
   return translateParts(text, entities, (chunk) => translateCachedChunk(chunk, translateChunk));
 }
@@ -335,7 +336,7 @@ export async function translateMessageToArabic(
   messageId: number,
   text: string,
   entities: TelegramTextEntity[] = [],
-  translateChunk: ChunkTranslator = translateArgosChunk,
+  translateChunk: ChunkTranslator = translateLibreTranslateChunk,
 ): Promise<TranslationResult> {
   const cacheTranslation = async (chunk: string): Promise<ProviderTranslation> => {
     const inputHash = createHash("sha256").update(chunk).digest("hex");

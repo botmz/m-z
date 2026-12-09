@@ -17,7 +17,7 @@ export function createTranslationRouter(translate = translateToArabic): IRouter 
       if (!(error instanceof TranslationEngineError)) throw error;
       req.log?.warn(
         { reason: error.reason, retryable: error.retryable },
-        "Local Argos translation preview failed",
+        "LibreTranslate preview failed",
       );
       res.status(502).json({ error: error.message });
     }
