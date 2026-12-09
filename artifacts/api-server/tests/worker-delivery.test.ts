@@ -650,6 +650,48 @@ test("temporary local translation failure keeps the durable delivery queued with
   });
 });
 
+test("invalid local output stays retryable and does not stop the next queued delivery", async () => {
+  await fixture("An English message with no valid Arabic result yet", async (first) => {
+    await first.setTranslationPending();
+    const firstSends: string[] = [];
+    await processDelivery(first.id, {
+      workerEnabled,
+      api: async (_method: string, body: any) => {
+        firstSends.push(body.text);
+        return { message_id: 916 };
+      },
+      translate: async () => { throw new TranslationEngineError("invalid_translation"); },
+    });
+
+    const failed = await first.state();
+    assert.equal(failed.status, "retrying");
+    assert.equal(failed.translation_status, "pending_translation");
+    assert.equal(firstSends.length, 0);
+    assert.match(failed.error, /لم ينتج عن النموذج نص عربي صالح/);
+    assert.ok(new Date(failed.next_attempt_at).getTime() > Date.now());
+
+    await fixture("A later English message after the invalid result", async (next) => {
+      await next.setTranslationPending();
+      const sent: string[] = [];
+      await processDelivery(next.id, {
+        workerEnabled,
+        api: async (_method: string, body: any) => {
+          sent.push(body.text);
+          return { message_id: 917 };
+        },
+        translate: async () => ({
+          text: "رسالة تالية مترجمة",
+          entities: [],
+          sourceLanguage: "en",
+          translated: true,
+        }),
+      });
+      assert.deepEqual(sent, ["رسالة تالية مترجمة"]);
+      assert.equal((await next.state()).status, "sent");
+    });
+  });
+});
+
 test("repeated temporary translation failures keep retrying beyond the general attempt limit", async () => {
   await fixture("English text that must be translated", async (f) => {
     await f.setTranslationPending();

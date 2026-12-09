@@ -133,10 +133,12 @@ test("translation failures never return or send the English source as a fallback
   );
 });
 
-test("an English-only model response is rejected as an invalid translation", async () => {
+test("an English-only model response is rejected and remains retryable", async () => {
   await assert.rejects(
     translateToArabic("English words must not leak to a destination.", [], async input => input),
-    (error) => error instanceof TranslationEngineError && error.reason === "invalid_translation",
+    (error) => error instanceof TranslationEngineError &&
+      error.reason === "invalid_translation" &&
+      error.retryable,
   );
 });
 

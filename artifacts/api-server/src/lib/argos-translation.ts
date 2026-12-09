@@ -36,7 +36,7 @@ export class TranslationEngineError extends Error {
   constructor(readonly reason: TranslationFailureReason) {
     super(failureMessages[reason]);
     this.name = "TranslationEngineError";
-    this.retryable = !["invalid_model", "invalid_translation", "invalid_request", "unsupported_language"].includes(reason);
+    this.retryable = !["invalid_model", "invalid_request", "unsupported_language"].includes(reason);
   }
 }
 
