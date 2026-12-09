@@ -16,21 +16,21 @@ export type TranslationFailureReason =
   | "service_response";
 
 const failureMessages: Record<TranslationFailureReason, string> = {
-  engine_unavailable: "محرك الترجمة غير جاهز؛ بقيت الرسالة في قائمة الانتظار.",
-  engine_busy: "محرك الترجمة مشغول؛ بقيت الرسالة في قائمة الانتظار.",
-  model_download: "تعذر تنزيل نموذج Argos مؤقتاً؛ بقيت الرسالة في قائمة الانتظار.",
-  storage_unavailable: "مساحة تخزين نموذج الترجمة غير كافية؛ بقيت الرسالة في قائمة الانتظار.",
-  invalid_model: "تعذر التحقق من نموذج Argos المحلي؛ بقيت الرسالة في قائمة الانتظار.",
-  inference_failed: "تعذرت ترجمة الرسالة؛ بقيت في قائمة الانتظار.",
-  invalid_translation: "لم ينتج عن خدمة الترجمة نص عربي صالح؛ بقيت الرسالة في قائمة الانتظار.",
-  invalid_request: "تعذر تجهيز نص الرسالة للترجمة؛ بقيت الرسالة في قائمة الانتظار.",
-  timeout: "انتهت مهلة الترجمة؛ بقيت الرسالة في قائمة الانتظار.",
-  unsupported_language: "تدعم الترجمة الإنجليزية إلى العربية فقط؛ بقيت الرسالة محفوظة.",
-  service_configuration: "إعداد خدمة LibreTranslate غير مكتمل؛ بقيت الرسالة في قائمة الانتظار.",
-  service_auth: "رفضت خدمة LibreTranslate مفتاح الوصول؛ بقيت الرسالة في قائمة الانتظار.",
-  service_rate_limited: "حدّت خدمة LibreTranslate من الطلبات؛ بقيت الرسالة في قائمة الانتظار.",
-  service_unavailable: "تعذر الاتصال بخدمة LibreTranslate؛ بقيت الرسالة في قائمة الانتظار.",
-  service_response: "أعادت خدمة LibreTranslate استجابة غير صالحة؛ بقيت الرسالة في قائمة الانتظار.",
+  engine_unavailable: "تعذر استخدام محرك الترجمة؛ سيُرسل النص الأصلي دون تعديل.",
+  engine_busy: "محرك الترجمة مشغول؛ سيُرسل النص الأصلي دون تعديل.",
+  model_download: "تعذر تنزيل نموذج الترجمة؛ سيُرسل النص الأصلي دون تعديل.",
+  storage_unavailable: "تعذر الوصول إلى نموذج الترجمة؛ سيُرسل النص الأصلي دون تعديل.",
+  invalid_model: "تعذر التحقق من نموذج الترجمة؛ سيُرسل النص الأصلي دون تعديل.",
+  inference_failed: "تعذرت ترجمة الرسالة؛ سيُرسل النص الأصلي دون تعديل.",
+  invalid_translation: "لم تنتج ترجمة عربية صالحة؛ سيُرسل النص الأصلي دون تعديل.",
+  invalid_request: "تعذر تجهيز نص الرسالة للترجمة؛ سيُرسل النص الأصلي دون تعديل.",
+  timeout: "انتهت مهلة الترجمة؛ سيُرسل النص الأصلي دون تعديل.",
+  unsupported_language: "اللغة غير مدعومة؛ سيُرسل النص الأصلي دون تعديل.",
+  service_configuration: "لم يُضبط رابط LibreTranslate؛ سيُرسل النص الأصلي دون تعديل.",
+  service_auth: "رفضت خدمة LibreTranslate الطلب؛ سيُرسل النص الأصلي دون تعديل.",
+  service_rate_limited: "حدّت خدمة LibreTranslate من الطلبات؛ سيُرسل النص الأصلي دون تعديل.",
+  service_unavailable: "تعذر الاتصال بخدمة LibreTranslate؛ سيُرسل النص الأصلي دون تعديل.",
+  service_response: "أعادت خدمة LibreTranslate استجابة غير صالحة؛ سيُرسل النص الأصلي دون تعديل.",
 };
 
 export class TranslationEngineError extends Error {

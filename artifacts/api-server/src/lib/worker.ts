@@ -55,7 +55,7 @@ async function reportRuntimeMetrics(now: number) {
     };
     previousNodeCpu = cpu;
     const translationServiceConfigured = Boolean(
-      process.env.TRANSLATE_API_URL?.trim() && process.env.TRANSLATE_API_KEY?.trim(),
+      process.env.TRANSLATE_API_URL?.trim(),
     );
     logger.info({
       windowSeconds: Math.max(1, Math.round((now - metricsWindowStartedAt) / 1000)),
@@ -196,24 +196,41 @@ export async function processDelivery(id: number, {
         "unchanged_arabic",
       ].includes(delivery.translation_status);
       let translation = null as Awaited<ReturnType<typeof translate>> | null;
+      let originalAfterTranslationFailure = false;
       if (shouldTranslate && routeContent.showText && delivery.text) {
         logger.info({ deliveryId: id, messageId: delivery.message_id }, "Starting LibreTranslate request");
         try {
           translation = await translate(delivery.message_id, delivery.text, delivery.entities ?? []);
         } catch (error) {
-          if (error instanceof TranslationEngineError) throw error;
-          throw new TranslationEngineError("inference_failed");
+          if (!(error instanceof TranslationEngineError)) throw error;
+          originalAfterTranslationFailure = true;
+          translation = {
+            text: delivery.text,
+            entities: delivery.entities ?? [],
+            sourceLanguage: "en",
+            translated: false,
+          };
+          recordQueueMetric("translationFallbacks");
+          logger.warn({
+            deliveryId: id,
+            reason: error.reason,
+            retryable: error.retryable,
+          }, "Translation failed; sending the original text unchanged");
         }
-        if (translation.translated) recordQueueMetric("translatedMessages");
-        logger.info({
-          deliveryId: id,
-          sourceLanguage: translation.sourceLanguage,
-          translated: translation.translated,
-        }, "LibreTranslate request finished");
+        if (!originalAfterTranslationFailure && translation.translated) recordQueueMetric("translatedMessages");
+        if (!originalAfterTranslationFailure) {
+          logger.info({
+            deliveryId: id,
+            sourceLanguage: translation.sourceLanguage,
+            translated: translation.translated,
+          }, "LibreTranslate request finished");
+        }
       }
       const sourceText = translation?.text ?? delivery.text;
       const sourceEntities = translation?.entities ?? delivery.entities;
-      const translationStatus = translation
+      const translationStatus = originalAfterTranslationFailure
+        ? "original_fallback"
+        : translation
         ? translation.translated ? "translated_libretranslate" : translation.sourceLanguage === "ar" ? "unchanged_arabic" : "not_needed"
         : shouldTranslate ? "not_needed" : "not_requested";
       const composed = await compose(
@@ -333,15 +350,17 @@ export async function processDelivery(id: number, {
     const providerRetryDelay = translationFailure && typeof e.retryAfterSeconds === "number"
       ? e.retryAfterSeconds
       : 0;
-    const floodDelay = e instanceof TelegramApiError
+    const telegramFloodDelay = e instanceof TelegramApiError
       ? e.retryAfter
-      : providerRetryDelay || (typeof e.seconds === "number" ? e.seconds : 0);
-    const delay = floodDelay > 0
-      ? floodDelay + 1
-      : translationFailure
-        ? Math.min(6 * 3600, 30 * 2 ** Math.min(10, Math.max(0, delivery.attempts - 1)))
-        : Math.min(3600, 15 * 2 ** Math.max(0, delivery.attempts - 1));
-    if (floodDelay > 0) blockedUntil = Date.now() + delay * 1000;
+      : typeof e.seconds === "number" ? e.seconds : 0;
+    const delay = telegramFloodDelay > 0
+      ? telegramFloodDelay + 1
+      : providerRetryDelay > 0
+        ? providerRetryDelay + 1
+        : translationFailure
+          ? Math.min(6 * 3600, 30 * 2 ** Math.min(10, Math.max(0, delivery.attempts - 1)))
+          : Math.min(3600, 15 * 2 ** Math.max(0, delivery.attempts - 1));
+    if (telegramFloodDelay > 0) blockedUntil = Date.now() + delay * 1000;
     const error = ambiguous ? "حالة إرسال غير مؤكدة؛ لا إعادة تلقائية لتجنب التكرار. راجع القناة وسجل معرّفات الرسائل قبل التدخل اليدوي." : safeError(e);
     await pool.query(`UPDATE message_deliveries SET status=$2,error=$3,next_attempt_at=now()+$4*interval '1 second',
       updated_at=now() WHERE id=$1`, [id, status, error, delay]);
@@ -446,7 +465,7 @@ export function startWorker() {
     if (config.translationEnabled) {
       logger.info({
         translationServiceConfigured: Boolean(
-          process.env.TRANSLATE_API_URL?.trim() && process.env.TRANSLATE_API_KEY?.trim(),
+          process.env.TRANSLATE_API_URL?.trim(),
         ),
       }, "LibreTranslate selected; Telegram reception does not wait for translation service");
       return releaseTranslationRetries().catch(error => {

@@ -30,8 +30,7 @@ function retryAfterSeconds(value: string | null): number | undefined {
 
 export async function translateLibreTranslateChunk(text: string): Promise<string> {
   const baseUrl = process.env.TRANSLATE_API_URL?.trim();
-  const apiKey = process.env.TRANSLATE_API_KEY?.trim();
-  if (!baseUrl || !apiKey) throw new TranslationEngineError("service_configuration");
+  if (!baseUrl) throw new TranslationEngineError("service_configuration");
 
   const endpoint = translateEndpoint(baseUrl);
   let response: Response;
@@ -39,7 +38,7 @@ export async function translateLibreTranslateChunk(text: string): Promise<string
     response = await fetch(endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({ q: text, source: "en", target: "ar", format: "text", api_key: apiKey }),
+      body: JSON.stringify({ q: text, source: "en", target: "ar", format: "text" }),
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
   } catch (error) {

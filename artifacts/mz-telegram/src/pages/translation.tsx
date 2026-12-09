@@ -24,7 +24,7 @@ export default function TranslationPage() {
     <>
       <PageHeader
         title="الترجمة العربية"
-        desc="ترجمة الرسائل الإنجليزية إلى العربية محلياً قبل توجيهها."
+        desc="ترجمة الرسائل الإنجليزية إلى العربية عبر خدمة LibreTranslate على Railway."
       />
 
       <div className="space-y-5">
@@ -43,7 +43,7 @@ export default function TranslationPage() {
                   <div>
                     <div className="font-bold">ترجمة تلقائية قبل الإرسال</div>
                     <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">
-                      النص العربي يبقى كما هو، والنص الإنجليزي يُترجم محلياً إلى العربية قبل إرساله للوجهات المرتبطة.
+                      النص العربي يبقى كما هو، ويُرسل النص الإنجليزي إلى خدمة LibreTranslate قبل توجيهه للوجهات المرتبطة.
                     </p>
                   </div>
                 </div>
@@ -83,21 +83,20 @@ export default function TranslationPage() {
               <div className="flex items-start gap-3 rounded-md border border-primary/25 bg-primary/5 p-4">
                 <ShieldAlert className="mt-0.5 size-5 shrink-0 text-primary" />
                 <div className="space-y-1 text-sm leading-6">
-                  <p className="font-bold">الخصوصية ومحرك الترجمة المحلي</p>
+                  <p className="font-bold">الخصوصية ومحرك الترجمة</p>
                   <p className="text-muted-foreground">
-                    يستخدم الخادم نموذج Argos المجاني للترجمة من الإنجليزية إلى العربية على CPU. لا يُرسل نص الرسائل إلى
-                    خدمة ترجمة خارجية؛ يُنزّل ملف النموذج مرة واحدة عند التشغيل الأول ويحفظه على مساحة البيانات الدائمة.
+                    تُرسل الأجزاء الإنجليزية إلى خدمة LibreTranslate التي أعددتها على Railway. تُحفظ الروابط وأسماء المستخدمين
+                    ومعرّفات القنوات والأرقام والأسعار ورموز التداول كما هي، ولا يُستخدم مزود ترجمة احتياطي.
                   </p>
                   <p className="font-semibold text-destructive">
-                    إذا تعذرت الترجمة، تبقى الرسالة في الطابور لإعادة المحاولة ولا يُرسل النص الإنجليزي كما هو. اللغات
-                    الأخرى غير المدعومة لا تُرسل تلقائياً.
+                    إذا تعذرت الترجمة، يُرسل النص الأصلي دون تعديل كي لا يتوقف النقل. قد يصل النص الإنجليزي كما هو عند تعطل الخدمة.
                   </p>
                   <p className="text-muted-foreground">
                     يُحفظ الإعداد للرسائل التي تصل بعد تفعيله فقط؛ ولا يعيد معالجة الرسائل السابقة.
                   </p>
                   <p className="text-muted-foreground">
-                    قد تختلف دقة الترجمة بحسب النص؛ استخدم المعاينة لمراجعة النتيجة قبل تفعيل الإرسال التلقائي. قد
-                    يستغرق أول تشغيل وقتاً لتنزيل النموذج.
+                    قد تختلف دقة الترجمة بحسب النص؛ استخدم المعاينة لمراجعة النتيجة قبل تفعيل الإرسال التلقائي. يلزم اتصال
+                    خدمة LibreTranslate حتى تكتمل الترجمة.
                   </p>
                 </div>
               </div>
@@ -108,8 +107,7 @@ export default function TranslationPage() {
         <Panel title="معاينة ترجمة">
           <div className="space-y-4">
             <p className="text-sm leading-6 text-muted-foreground">
-              جرّب نصاً إنجليزياً قبل التفعيل. تتم المعاينة محلياً على الخادم؛ الاتصال الخارجي مطلوب لتنزيل النموذج
-              عند أول تشغيل فقط.
+              جرّب نصاً إنجليزياً قبل التفعيل. تُرسل المعاينة إلى خدمة LibreTranslate المضبوطة على الخادم.
             </p>
             <label htmlFor="translation-sample" className="block text-sm font-semibold">النص المراد معاينته</label>
             <textarea

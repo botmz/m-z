@@ -328,6 +328,7 @@ test("legacy saved plans are rebuilt unless a converted partial send needs revie
   assert.equal(savedPlanDisposition("translated_mymemory", 0), "rebuild");
   assert.equal(savedPlanDisposition("translated_mymemory", 1), "hold");
   assert.equal(savedPlanDisposition("translated_argos", 0), "reuse");
+  assert.equal(savedPlanDisposition("translated_libretranslate", 0), "reuse");
   assert.equal(savedPlanDisposition("not_requested", 0), "reuse");
 });
 test("queued plans refresh old link filtering before any signature URL can be resent", () => {

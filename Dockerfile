@@ -5,15 +5,10 @@ FROM node:22-bookworm-slim AS builder
 WORKDIR /app
 
 RUN npm install -g pnpm@10.26.1
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends python3 python3-pip \
-    && rm -rf /var/lib/apt/lists/*
 
 COPY . .
 
 RUN pnpm install --frozen-lockfile
-RUN python3 -m pip install --break-system-packages --only-binary=:all: --no-cache-dir --target /app/.argos-packages -r requirements-argos.txt
-RUN python3 artifacts/api-server/python/download_argos_model.py /tmp/translate-en_ar-1_0.argosmodel
 
 ENV PORT=8080
 ENV BASE_PATH=/
@@ -25,13 +20,11 @@ RUN pnpm --filter @workspace/api-server build
 FROM node:22-bookworm-slim
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends nginx python3 libgomp1 \
+    && apt-get install -y --no-install-recommends nginx util-linux \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 COPY --from=builder /app /app
-COPY --from=builder /tmp/translate-en_ar-1_0.argosmodel /app/argos-model/translate-en_ar-1_0.argosmodel
-ENV ARGOS_BUNDLED_MODEL_FILE=/app/argos-model/translate-en_ar-1_0.argosmodel
 
 RUN mkdir -p /tmp/nginx/client_temp /tmp/nginx/proxy_temp /tmp/nginx/fastcgi_temp /tmp/nginx/uwsgi_temp /tmp/nginx/scgi_temp \
     && chown -R 1000:1000 /tmp/nginx /app

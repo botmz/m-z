@@ -46,6 +46,30 @@ test("English lines translate while Arabic lines and source URLs stay unchanged"
   assert.equal(result.translated, true);
 });
 
+test("financial identifiers, prices, time, dates, handles, emails, and URLs stay byte-for-byte unchanged", async () => {
+  clearTranslationMemoryCache();
+  const protectedValues = [
+    "BTCUSDT",
+    "+4.2%",
+    "09:30",
+    "2026-12-09",
+    "@cointrend",
+    "ops@example.org",
+    "https://example.org/market",
+  ];
+  const input = "Gold prices rose: BTCUSDT +4.2% at 09:30 on 2026-12-09. Contact @cointrend and ops@example.org; details https://example.org/market";
+  const requested: string[] = [];
+  const result = await translateToArabic(input, [], async (chunk) => {
+    requested.push(chunk);
+    return "نص عربي";
+  });
+  for (const value of protectedValues) {
+    assert.ok(result.text.includes(value), `expected original token ${value}`);
+    assert.ok(requested.every(chunk => !chunk.includes(value)), `translator must not receive ${value}`);
+  }
+  assert.match(result.text, /\p{Script=Arabic}/u);
+});
+
 test("mixed Arabic and English is translated while Persian script is not mistaken for Arabic", async () => {
   clearTranslationMemoryCache();
   const mixed = await translateToArabic("مرحبا Hello", [], async () => "أهلاً");
@@ -76,7 +100,7 @@ test("hidden Telegram text links keep their URL and receive corrected translated
   }]);
 });
 
-test("local translation chunks stay within the configured 1800-byte limit", async () => {
+test("LibreTranslate requests stay within the configured 1800-byte limit", async () => {
   clearTranslationMemoryCache();
   const byteSizes: number[] = [];
   await translateToArabic("market update ".repeat(250), [], async (input) => {
@@ -124,10 +148,10 @@ test("clearing the temporary cache does not cancel an in-flight translation", as
 test("translation failures never return or send the English source as a fallback", async () => {
   await assert.rejects(
     translateToArabic("Private English message", [], async () => {
-      throw new TranslationEngineError("model_download");
+      throw new TranslationEngineError("service_unavailable");
     }),
     (error) => error instanceof TranslationEngineError &&
-      error.reason === "model_download" &&
+      error.reason === "service_unavailable" &&
       error.retryable &&
       !error.message.includes("Private English message"),
   );
@@ -200,10 +224,10 @@ test("translation test endpoint uses the validated preview response", async () =
   }
 });
 
-test("translation test endpoint returns the local engine's safe diagnostic", async () => {
+test("translation test endpoint returns the service's safe diagnostic", async () => {
   const app = express();
   app.use(express.json(), createTranslationRouter(async () => {
-    throw new TranslationEngineError("model_download");
+    throw new TranslationEngineError("service_unavailable");
   }));
   const server = app.listen(0, "127.0.0.1");
   await new Promise<void>((resolve) => server.once("listening", resolve));
@@ -217,7 +241,7 @@ test("translation test endpoint returns the local engine's safe diagnostic", asy
     });
     assert.equal(response.status, 502);
     assert.deepEqual(await response.json(), {
-      error: "تعذر تنزيل نموذج Argos مؤقتاً؛ بقيت الرسالة في قائمة الانتظار.",
+      error: "تعذر الاتصال بخدمة LibreTranslate؛ بقيت الرسالة في قائمة الانتظار.",
     });
   } finally {
     server.closeAllConnections();

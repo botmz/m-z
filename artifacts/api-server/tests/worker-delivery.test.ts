@@ -7,7 +7,6 @@ import { processPendingSignature, recoverInterruptedSignatures } from "../src/li
 import { TelegramApiError } from "../src/lib/telegram-bot";
 import { TranslationEngineError } from "../src/lib/translation";
 import { Api } from "teleproto";
-import { stopTranslationEngine } from "../src/lib/argos-translation";
 import { normalizeRouteContentSettings, routeContentSettingsKey } from "../src/lib/route-content";
 import { createSendPlan, CURRENT_LINK_POLICY_VERSION } from "../src/lib/composition";
 import express from "express";
@@ -557,12 +556,12 @@ test("newly queued English messages are translated before any Telegram send", as
     });
     assert.equal(translationCalls, 1);
     assert.equal(sentText, "صباح الخير، تحديث السوق");
-    assert.equal((await f.state()).translation_status, "translated_argos");
+    assert.equal((await f.state()).translation_status, "translated_libretranslate");
     assert.equal((await f.state()).status, "sent");
   });
 });
 
-test("local translation completes before the worker calls Telegram", async () => {
+test("LibreTranslate completes before the worker calls Telegram", async () => {
   await fixture("The delivery is ready for its destination", async (f) => {
     await f.setTranslationPending();
     const events: string[] = [];
@@ -582,8 +581,55 @@ test("local translation completes before the worker calls Telegram", async () =>
     });
     assert.deepEqual(events, ["translate", "send"]);
     assert.equal(sentText, "التسليم جاهز لوجهته");
-    assert.equal((await f.state()).translation_status, "translated_argos");
+    assert.equal((await f.state()).translation_status, "translated_libretranslate");
   });
+});
+
+test("the durable worker translates with configured LibreTranslate and preserves trade tokens", async () => {
+  const previousUrl = process.env.TRANSLATE_API_URL;
+  const app = express();
+  const received: string[] = [];
+  app.use(express.json());
+  app.post("/translate", (request, response) => {
+    const input = request.body as { q: string; source: string; target: string; format: string };
+    assert.equal(input.source, "en");
+    assert.equal(input.target, "ar");
+    assert.equal(input.format, "text");
+    assert.equal("api_key" in input, false);
+    received.push(input.q);
+    response.json({ translatedText: input.q === "Gold prices rose" ? "ارتفعت الأسعار" : "مع" });
+  });
+  const server = app.listen(0, "127.0.0.1");
+  await new Promise<void>(resolve => server.once("listening", resolve));
+  const address = server.address();
+  assert(address && typeof address !== "string");
+  process.env.TRANSLATE_API_URL = `http://127.0.0.1:${address.port}`;
+  try {
+    await fixture("Gold prices rose 4.2% with BTCUSDT.", async (f) => {
+      await f.setTranslationPending();
+      let destination = "";
+      let sentText = "";
+      await processDelivery(f.id, {
+        workerEnabled,
+        api: async (_method: string, body: any) => {
+          destination = body.chat_id;
+          sentText = body.text;
+          return { message_id: 918 };
+        },
+      });
+      assert.equal((await f.state()).status, "sent");
+      assert.equal((await f.state()).translation_status, "translated_libretranslate");
+      assert.equal(destination, f.destinationKey);
+      assert.equal(sentText, "ارتفعت الأسعار 4.2% مع BTCUSDT.");
+      assert.deepEqual(received, ["Gold prices rose", "with"]);
+      assert.equal(received.some(chunk => /4\.2%|BTCUSDT/u.test(chunk)), false);
+    });
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    if (previousUrl === undefined) delete process.env.TRANSLATE_API_URL;
+    else process.env.TRANSLATE_API_URL = previousUrl;
+  }
 });
 
 test("newly queued Arabic messages are passed through unchanged", async () => {
@@ -629,28 +675,27 @@ test("messages queued before translation is enabled keep the original text", asy
   });
 });
 
-test("temporary local translation failure keeps the durable delivery queued without sending", async () => {
+test("LibreTranslate outage forwards the original and does not stop delivery", async () => {
   await fixture("English text that must be translated", async (f) => {
     await f.setTranslationPending();
-    let sendCalls = 0;
+    const sent: string[] = [];
     await processDelivery(f.id, {
       workerEnabled,
-      api: async () => {
-        sendCalls += 1;
+      api: async (_method: string, body: any) => {
+        sent.push(body.text);
         return { message_id: 914 };
       },
-      translate: async () => { throw new TranslationEngineError("model_download"); },
+      translate: async () => { throw new TranslationEngineError("service_unavailable"); },
     });
     const state = await f.state();
-    assert.equal(sendCalls, 0);
-    assert.equal(state.status, "retrying");
-    assert.equal(state.translation_status, "pending_translation");
-    assert.match(state.error, /تعذر تنزيل نموذج Argos/);
-    assert.ok(new Date(state.next_attempt_at).getTime() > Date.now());
+    assert.deepEqual(sent, ["English text that must be translated"]);
+    assert.equal(state.status, "sent");
+    assert.equal(state.translation_status, "original_fallback");
+    assert.equal(state.error, null);
   });
 });
 
-test("invalid local output stays retryable and does not stop the next queued delivery", async () => {
+test("invalid LibreTranslate output falls back once and the next delivery is translated", async () => {
   await fixture("An English message with no valid Arabic result yet", async (first) => {
     await first.setTranslationPending();
     const firstSends: string[] = [];
@@ -664,11 +709,10 @@ test("invalid local output stays retryable and does not stop the next queued del
     });
 
     const failed = await first.state();
-    assert.equal(failed.status, "retrying");
-    assert.equal(failed.translation_status, "pending_translation");
-    assert.equal(firstSends.length, 0);
-    assert.match(failed.error, /لم ينتج عن النموذج نص عربي صالح/);
-    assert.ok(new Date(failed.next_attempt_at).getTime() > Date.now());
+    assert.equal(failed.status, "sent");
+    assert.equal(failed.translation_status, "original_fallback");
+    assert.deepEqual(firstSends, ["An English message with no valid Arabic result yet"]);
+    assert.equal(failed.error, null);
 
     await fixture("A later English message after the invalid result", async (next) => {
       await next.setTranslationPending();
@@ -692,7 +736,7 @@ test("invalid local output stays retryable and does not stop the next queued del
   });
 });
 
-test("repeated temporary translation failures keep retrying beyond the general attempt limit", async () => {
+test("LibreTranslate failure falls back to the original even after many attempts", async () => {
   await fixture("English text that must be translated", async (f) => {
     await f.setTranslationPending();
     await pool.query("UPDATE message_deliveries SET attempts=20 WHERE id=$1", [f.id]);
@@ -703,31 +747,34 @@ test("repeated temporary translation failures keep retrying beyond the general a
         sendCalls += 1;
         return { message_id: 915 };
       },
-      translate: async () => { throw new TranslationEngineError("model_download"); },
+      translate: async () => { throw new TranslationEngineError("service_unavailable"); },
     });
     const state = await f.state();
-    assert.equal(sendCalls, 0);
-    assert.equal(state.status, "retrying");
-    assert.equal(state.translation_status, "pending_translation");
-    assert.match(state.error, /نموذج Argos/);
-    assert.ok(new Date(state.next_attempt_at).getTime() > Date.now() + 5 * 60 * 60 * 1000);
+    assert.equal(sendCalls, 1);
+    assert.equal(state.status, "sent");
+    assert.equal(state.translation_status, "original_fallback");
+    assert.equal(state.error, null);
   });
 });
 
-test("a later retry succeeds after a temporary translation outage without sending the original text", async () => {
-  await fixture("A message held for local translation recovery", async (f) => {
+test("Telegram retries reuse the saved original fallback without retrying translation", async () => {
+  await fixture("A message with an unavailable translation service", async (f) => {
     await f.setTranslationPending();
     const sent: string[] = [];
+    let translationCalls = 0;
     await processDelivery(f.id, {
       workerEnabled,
       api: async (_method: string, body: any) => {
         sent.push(body.text);
-        return { message_id: 922 };
+        throw new TelegramApiError("temporary server error", 500);
       },
-      translate: async () => { throw new TranslationEngineError("engine_unavailable"); },
+      translate: async () => {
+        translationCalls += 1;
+        throw new TranslationEngineError("service_unavailable");
+      },
     });
     assert.equal((await f.state()).status, "retrying");
-    assert.deepEqual(sent, []);
+    assert.deepEqual(sent, ["A message with an unavailable translation service"]);
     await pool.query("UPDATE message_deliveries SET next_attempt_at=now() WHERE id=$1", [f.id]);
     await processDelivery(f.id, {
       workerEnabled,
@@ -735,16 +782,15 @@ test("a later retry succeeds after a temporary translation outage without sendin
         sent.push(body.text);
         return { message_id: 923 };
       },
-      translate: async () => ({
-        text: "رسالة استعيدت بعد تعطل الترجمة",
-        entities: [],
-        sourceLanguage: "en",
-        translated: true,
-      }),
+      translate: async () => { throw new Error("saved fallback must not translate again"); },
     });
-    assert.deepEqual(sent, ["رسالة استعيدت بعد تعطل الترجمة"]);
+    assert.deepEqual(sent, [
+      "A message with an unavailable translation service",
+      "A message with an unavailable translation service",
+    ]);
+    assert.equal(translationCalls, 1);
     assert.equal((await f.state()).status, "sent");
-    assert.equal((await f.state()).translation_status, "translated_argos");
+    assert.equal((await f.state()).translation_status, "original_fallback");
   });
 });
 
@@ -856,8 +902,9 @@ test("concurrent processing claims a delivery once and sends only once", async (
   });
 });
 
-test("three actual Argos translations reach their individually linked destinations", {
-  skip: process.env.ARGOS_INTEGRATION_TEST !== "1",
+test("three actual LibreTranslate results reach their individually linked destinations", {
+  skip: process.env.LIBRETRANSLATE_INTEGRATION_TEST !== "1" ||
+    !process.env.TRANSLATE_API_URL,
 }, async () => {
   const messages = [
     "Gold prices rose after the latest market update.",
@@ -878,9 +925,9 @@ test("three actual Argos translations reach their individually linked destinatio
         },
       });
       assert.equal((await f.state()).status, "sent");
-      assert.equal((await f.state()).translation_status, "translated_argos");
+      assert.equal((await f.state()).translation_status, "translated_libretranslate");
       const cache = await pool.query(
-        "SELECT translated_text FROM message_translations WHERE provider='argos-translate' AND message_id=(SELECT message_id FROM message_deliveries WHERE id=$1) LIMIT 1",
+        "SELECT translated_text FROM message_translations WHERE provider='libretranslate' AND message_id=(SELECT message_id FROM message_deliveries WHERE id=$1) LIMIT 1",
         [f.id],
       );
       assert.equal(cache.rowCount, 1);
@@ -896,6 +943,5 @@ test("three actual Argos translations reach their individually linked destinatio
 });
 
 after(async () => {
-  await stopTranslationEngine();
   await pool.end();
 });
