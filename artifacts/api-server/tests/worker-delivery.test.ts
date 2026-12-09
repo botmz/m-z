@@ -937,7 +937,7 @@ test("concurrent processing claims a delivery once and sends only once", async (
   });
 });
 
-test("three actual LibreTranslate results reach their individually linked destinations", {
+test("four actual LibreTranslate results reach their individually linked destinations", {
   skip: process.env.LIBRETRANSLATE_INTEGRATION_TEST !== "1" ||
     !process.env.TRANSLATE_API_URL,
 }, async () => {
@@ -945,6 +945,7 @@ test("three actual LibreTranslate results reach their individually linked destin
     "Gold prices rose after the latest market update.",
     "Bitcoin remained stable today.",
     "The market opened higher this morning.",
+    "Gold prices rose 4.2% with BTCUSDT. Visit https://example.com",
   ];
   const sent: Array<{ destination: string; text: string }> = [];
   const expectedDestinations: string[] = [];
@@ -974,6 +975,11 @@ test("three actual LibreTranslate results reach their individually linked destin
     assert.equal(item.destination, expectedDestinations[index]);
     assert.match(item.text, /\p{Script=Arabic}/u);
     assert.notEqual(item.text, messages[index]);
+    if (messages[index].includes("BTCUSDT")) {
+      assert.match(item.text, /BTCUSDT\.\s*\p{Script=Arabic}/u);
+      assert.match(item.text, /4\.2%/u);
+      assert.match(item.text, /https:\/\/example\.com/u);
+    }
   }
 });
 

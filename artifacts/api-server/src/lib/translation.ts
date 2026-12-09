@@ -265,8 +265,21 @@ async function translatePlainText(
             result += run;
             continue;
           }
+          const punctuationPrefix = core.match(/^[^\p{L}\p{N}]+/u)?.[0] ?? "";
+          const punctuationSuffix = core.match(/[^\p{L}\p{N}]+$/u)?.[0] ?? "";
+          if (!/\p{L}/u.test(core)) {
+            result += run;
+            continue;
+          }
           const translatedChunk = await translateChunk(core);
-          result += leading + translatedChunk.text + trailing;
+          let translatedText = translatedChunk.text;
+          if (punctuationPrefix && !translatedText.startsWith(punctuationPrefix)) {
+            translatedText = punctuationPrefix + translatedText;
+          }
+          if (punctuationSuffix && !translatedText.endsWith(punctuationSuffix)) {
+            translatedText += punctuationSuffix;
+          }
+          result += leading + translatedText + trailing;
           if (translatedChunk.translated) {
             translated = true;
             sourceLanguage = "en";

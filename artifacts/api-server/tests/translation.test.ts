@@ -70,6 +70,17 @@ test("financial identifiers, prices, time, dates, handles, emails, and URLs stay
   assert.match(result.text, /\p{Script=Arabic}/u);
 });
 
+test("punctuation and spacing survive when translation surrounds a protected ticker", async () => {
+  clearTranslationMemoryCache();
+  const requested: string[] = [];
+  const result = await translateToArabic("BTCUSDT. Visit https://example.org", [], async input => {
+    requested.push(input);
+    return "زيارة";
+  });
+  assert.deepEqual(requested, [". Visit"]);
+  assert.equal(result.text, "BTCUSDT. زيارة https://example.org");
+});
+
 test("mixed Arabic and English is translated while Persian script is not mistaken for Arabic", async () => {
   clearTranslationMemoryCache();
   const mixed = await translateToArabic("مرحبا Hello", [], async () => "أهلاً");
