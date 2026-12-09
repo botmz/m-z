@@ -140,6 +140,34 @@ test("an English-only model response is rejected as an invalid translation", asy
   );
 });
 
+test("a long English-only model response is retried in smaller chunks before failing closed", async () => {
+  clearTranslationMemoryCache();
+  const input = "Gold prices rose after the latest market update and investors watched the central bank decision closely.";
+  const requests: string[] = [];
+  const result = await translateToArabic(input, [], async (chunk) => {
+    requests.push(chunk);
+    return chunk === input ? chunk : "ترجمة عربية";
+  });
+
+  assert.equal(result.translated, true);
+  assert.match(result.text, /\p{Script=Arabic}/u);
+  assert.equal(result.text.includes(input), false);
+  assert.equal(requests[0], input);
+  assert.equal(requests.length, 3);
+});
+
+test("a short English phrase gets a safe smaller-chunk retry when the full phrase is unchanged", async () => {
+  clearTranslationMemoryCache();
+  const requests: string[] = [];
+  const result = await translateToArabic("Gold rises", [], async (chunk) => {
+    requests.push(chunk);
+    return chunk === "Gold rises" ? chunk : chunk === "Gold" ? "الذهب" : "يرتفع";
+  });
+
+  assert.equal(result.text, "الذهب يرتفع");
+  assert.deepEqual(requests, ["Gold rises", "Gold", "rises"]);
+});
+
 test("translation test endpoint uses the validated preview response", async () => {
   const app = express();
   app.use(express.json(), createTranslationRouter(async (text) => ({

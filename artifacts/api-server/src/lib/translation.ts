@@ -11,6 +11,7 @@ const TARGET_LANGUAGE = "ar";
 const MAX_CHUNK_BYTES = 1_800;
 const CACHE_TTL_MS = 5 * 60_000;
 const CACHE_MAX_BYTES = 8 * 1024 * 1024;
+const FALLBACK_MAX_DEPTH = 3;
 const urlPattern = /((?:https?:\/\/|www\.)[^\s<>"'()[\]{}]+|(?<![\p{L}\p{N}_@])(?:[\p{L}\p{N}-]+\.)+[\p{L}]{2,}(?:\/[^\s<>"'()[\]{}]*)?)/giu;
 const arabicLetterPattern = /\p{Script=Arabic}/u;
 const latinLetterPattern = /\p{Script=Latin}/u;
@@ -88,6 +89,55 @@ export function translationMemoryCacheStats() {
   return { entries: memoryTranslationCache.size, bytes: memoryTranslationCacheBytes, inFlight: inFlightTranslations.size };
 }
 
+function splitTranslationFallback(text: string): [string, string, string] | null {
+  const midpoint = Math.floor(text.length / 2);
+  let boundary = -1;
+  for (let distance = 0; distance < text.length; distance++) {
+    const left = midpoint - distance;
+    const right = midpoint + distance;
+    if (left > 0 && /\s/u.test(text[left])) {
+      boundary = left;
+      break;
+    }
+    if (right < text.length && /\s/u.test(text[right])) {
+      boundary = right;
+      break;
+    }
+  }
+  if (boundary < 0) return null;
+
+  let separatorEnd = boundary;
+  while (separatorEnd < text.length && /\s/u.test(text[separatorEnd])) separatorEnd += 1;
+  const left = text.slice(0, boundary).trimEnd();
+  const separator = text.slice(boundary, separatorEnd);
+  const right = text.slice(separatorEnd).trimStart();
+  if (!left || !right) return null;
+  return [left, separator, right];
+}
+
+async function translateWithFallback(
+  text: string,
+  translateChunk: ChunkTranslator,
+  depth = 0,
+): Promise<string> {
+  const translatedText = await translateChunk(text);
+  if (translatedText.trim() && arabicLetterPattern.test(translatedText)) return translatedText;
+
+  if (depth >= FALLBACK_MAX_DEPTH) {
+    throw new TranslationEngineError("invalid_translation");
+  }
+  const split = splitTranslationFallback(text);
+  if (!split) throw new TranslationEngineError("invalid_translation");
+  const [left, separator, right] = split;
+  const translatedLeft = await translateWithFallback(left, translateChunk, depth + 1);
+  const translatedRight = await translateWithFallback(right, translateChunk, depth + 1);
+  logger.info({
+    inputBytes: Buffer.byteLength(text, "utf8"),
+    depth: depth + 1,
+  }, "Recovered an invalid Argos result by translating smaller chunks");
+  return translatedLeft + separator + translatedRight;
+}
+
 async function translateCachedChunk(text: string, translateChunk: ChunkTranslator): Promise<ProviderTranslation> {
   const key = translationCacheKey(text);
   const cached = memoryTranslationCache.get(key);
@@ -101,10 +151,7 @@ async function translateCachedChunk(text: string, translateChunk: ChunkTranslato
   if (inFlight) return inFlight;
 
   const translation = (async () => {
-    const translatedText = await translateChunk(text);
-    if (!translatedText.trim() || !arabicLetterPattern.test(translatedText)) {
-      throw new TranslationEngineError("invalid_translation");
-    }
+    const translatedText = await translateWithFallback(text, translateChunk);
     rememberTranslation(key, translatedText);
     return { text: translatedText, sourceLanguage: "en", translated: true };
   })();

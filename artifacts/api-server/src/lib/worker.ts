@@ -412,14 +412,24 @@ async function tick() {
   } finally { loopBusy = false; }
 }
 async function releaseTranslationsWaitingForArgos() {
-  const { rowCount } = await pool.query(
+  const retrying = await pool.query(
     `UPDATE message_deliveries
      SET next_attempt_at=now(),updated_at=now()
      WHERE status='retrying'
        AND (error ILIKE '%translation%' OR error ILIKE '%ترجمة%' OR error ILIKE '%argos%' OR error ILIKE '%mymemory%')`,
   );
-  if (rowCount) {
-    logger.info({ releasedDeliveries: rowCount }, "Released translation retries after Argos became ready");
+  const invalidTranslations = await pool.query(
+    `UPDATE message_deliveries
+     SET status='retrying',attempts=0,error=NULL,next_attempt_at=now(),updated_at=now()
+     WHERE status='failed' AND error LIKE 'لم ينتج عن النموذج نص عربي صالح%'`,
+  );
+  const releasedDeliveries = retrying.rowCount ?? 0;
+  const requeuedInvalidTranslations = invalidTranslations.rowCount ?? 0;
+  if (releasedDeliveries || requeuedInvalidTranslations) {
+    logger.info({
+      releasedDeliveries,
+      requeuedInvalidTranslations,
+    }, "Released translation retries after Argos became ready");
   }
 }
 export function startWorker() {
