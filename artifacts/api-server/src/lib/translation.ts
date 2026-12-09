@@ -128,7 +128,13 @@ async function translateWithFallback(
     throw new TranslationEngineError("invalid_translation");
   }
   const split = splitTranslationFallback(text);
-  if (!split) throw new TranslationEngineError("invalid_translation");
+  if (!split) {
+    logger.info({
+      inputBytes: Buffer.byteLength(text, "utf8"),
+      depth,
+    }, "Kept an untranslated token while recovering the surrounding text");
+    return text;
+  }
   const [left, separator, right] = split;
   const translatedLeft = await translateWithFallback(left, translateChunk, depth + 1);
   const translatedRight = await translateWithFallback(right, translateChunk, depth + 1);
@@ -153,6 +159,9 @@ async function translateCachedChunk(text: string, translateChunk: ChunkTranslato
 
   const translation = (async () => {
     const translatedText = await translateWithFallback(text, translateChunk);
+    if (!arabicLetterPattern.test(translatedText)) {
+      throw new TranslationEngineError("invalid_translation");
+    }
     rememberTranslation(key, translatedText);
     return { text: translatedText, sourceLanguage: "en", translated: true };
   })();

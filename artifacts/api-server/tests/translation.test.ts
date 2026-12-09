@@ -166,6 +166,16 @@ test("an English-only model response is rejected and remains retryable", async (
   );
 });
 
+test("an untranslated word is preserved while the surrounding message is translated", async () => {
+  const result = await translateToArabic("Price moved after OpenAI update.", [], async chunk =>
+    chunk.includes("OpenAI") ? chunk : "نص مترجم",
+  );
+  assert.equal(result.translated, true);
+  assert.match(result.text, /OpenAI/u);
+  assert.match(result.text, /نص مترجم/u);
+  assert.notEqual(result.text, "Price moved after OpenAI update.");
+});
+
 test("a long English-only model response is retried in smaller chunks before failing closed", async () => {
   clearTranslationMemoryCache();
   const input = "Gold prices rose after the latest market update and investors watched the central bank decision closely.";
