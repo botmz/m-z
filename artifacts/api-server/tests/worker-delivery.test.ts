@@ -772,6 +772,74 @@ test("HTTP 429 from LibreTranslate leaves the message queued without sending Eng
   }
 });
 
+test("unsupported-language messages pass through unchanged without blocking delivery", async () => {
+  await fixture("Привет мир", async (f) => {
+    await f.setTranslationPending();
+    const sent: string[] = [];
+    await processDelivery(f.id, {
+      workerEnabled,
+      api: async (_method: string, body: any) => {
+        sent.push(body.text);
+        return { message_id: 919 };
+      },
+      translate: async () => { throw new TranslationEngineError("unsupported_language"); },
+    });
+    assert.deepEqual(sent, ["Привет мир"]);
+    assert.equal((await f.state()).status, "sent");
+    assert.equal((await f.state()).translation_status, "original_fallback");
+  });
+});
+
+test("translation fallback sends original only after the configured hold expires", async () => {
+  const previousHold = process.env.TRANSLATION_HOLD_MINUTES;
+  process.env.TRANSLATION_HOLD_MINUTES = "30";
+  try {
+    await fixture("A message held until translation becomes unavailable", async (f) => {
+      await f.setTranslationPending();
+      const sent: string[] = [];
+      await processDelivery(f.id, {
+        workerEnabled,
+        api: async (_method: string, body: any) => {
+          sent.push(body.text);
+          return { message_id: 920 };
+        },
+        translate: async () => { throw new TranslationEngineError("service_unavailable"); },
+      });
+      assert.deepEqual(sent, []);
+      assert.equal((await f.state()).status, "retrying");
+      await pool.query(
+        `UPDATE delivery_attempts SET created_at=now()-interval '31 minutes'
+         WHERE id=(
+           SELECT id FROM delivery_attempts
+           WHERE delivery_id=$1 AND status='processing'
+           ORDER BY created_at ASC LIMIT 1
+         )`,
+        [f.id],
+      );
+      await pool.query("UPDATE message_deliveries SET next_attempt_at=now() WHERE id=$1", [f.id]);
+      let translationCalls = 0;
+      await processDelivery(f.id, {
+        workerEnabled,
+        api: async (_method: string, body: any) => {
+          sent.push(body.text);
+          return { message_id: 921 };
+        },
+        translate: async () => {
+          translationCalls += 1;
+          throw new Error("hold expiration must not make another provider request");
+        },
+      });
+      assert.deepEqual(sent, ["A message held until translation becomes unavailable"]);
+      assert.equal(translationCalls, 0);
+      assert.equal((await f.state()).status, "sent");
+      assert.equal((await f.state()).translation_status, "original_fallback");
+    });
+  } finally {
+    if (previousHold === undefined) delete process.env.TRANSLATION_HOLD_MINUTES;
+    else process.env.TRANSLATION_HOLD_MINUTES = previousHold;
+  }
+});
+
 test("invalid LibreTranslate output stays queued and later messages are still translated", async () => {
   await fixture("An English message with no valid Arabic result yet", async (first) => {
     await first.setTranslationPending();

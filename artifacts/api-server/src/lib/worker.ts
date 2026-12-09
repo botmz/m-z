@@ -20,8 +20,32 @@ let blockedUntil = 0;
 let lastRuntimeMetrics = 0;
 let metricsWindowStartedAt = Date.now();
 let previousNodeCpu = process.cpuUsage();
+const DEFAULT_TRANSLATION_HOLD_MINUTES = 30;
+const TRANSLATION_RETRY_DELAYS_SECONDS = [15, 30, 60, 120, 300] as const;
 export const workerState = { status: "stopped", detail: "عامل المعالجة متوقف", checkedAt: null as string | null };
 type Part = { method: "sendMessage" | "sendPhoto" | "sendVideo" | "sendMedia"; text: string; html?: string; hideSourceLink?: boolean; removeLinks?: boolean; linkPolicyVersion?: number; contentSettingsHash?: string };
+
+function translationHoldMs(): number {
+  const raw = process.env.TRANSLATION_HOLD_MINUTES;
+  if (raw === undefined || !raw.trim()) return DEFAULT_TRANSLATION_HOLD_MINUTES * 60_000;
+  const minutes = Number(raw);
+  if (!Number.isFinite(minutes) || minutes < 0 || minutes > 10_080) {
+    logger.warn({ configuredValue: raw }, "Invalid TRANSLATION_HOLD_MINUTES; using the 30-minute default");
+    return DEFAULT_TRANSLATION_HOLD_MINUTES * 60_000;
+  }
+  return minutes * 60_000;
+}
+
+async function firstDeliveryAttemptAt(deliveryId: number): Promise<number | null> {
+  const { rows } = await pool.query(
+    `SELECT min(created_at) AS first_attempt
+     FROM delivery_attempts
+     WHERE delivery_id=$1 AND status='processing'`,
+    [deliveryId],
+  );
+  const value = rows[0]?.first_attempt;
+  return value ? new Date(value).getTime() : null;
+}
 
 export async function recoverInterruptedDeliveries(deliveryIds?: number[]) {
   if (deliveryIds?.length === 0) return;
@@ -194,23 +218,71 @@ export async function processDelivery(id: number, {
         "translated_argos",
         "translated_libretranslate",
         "unchanged_arabic",
+        "original_fallback",
       ].includes(delivery.translation_status);
       let translation = null as Awaited<ReturnType<typeof translate>> | null;
+      let originalFallbackReason: string | null = null;
       if (shouldTranslate && routeContent.showText && delivery.text) {
         logger.info({ deliveryId: id, messageId: delivery.message_id }, "Starting LibreTranslate request");
-        translation = await translate(delivery.message_id, delivery.text, delivery.entities ?? []);
-        if (translation.translated) recordQueueMetric("translatedMessages");
-        logger.info({
-          deliveryId: id,
-          sourceLanguage: translation.sourceLanguage,
-          translated: translation.translated,
-        }, "LibreTranslate request finished");
+        const holdMs = translationHoldMs();
+        const firstAttemptAt = await firstDeliveryAttemptAt(id);
+        const holdExpired = firstAttemptAt !== null && Date.now() - firstAttemptAt >= holdMs;
+        if (holdExpired) {
+          originalFallbackReason = "hold_expired";
+          translation = {
+            text: delivery.text,
+            entities: delivery.entities ?? [],
+            sourceLanguage: "en",
+            translated: false,
+          };
+        } else {
+          try {
+            translation = await translate(delivery.message_id, delivery.text, delivery.entities ?? []);
+          } catch (error) {
+            if (!(error instanceof TranslationEngineError)) throw error;
+            if (error.reason === "unsupported_language" || (error.retryable && holdMs === 0)) {
+              recordQueueMetric("translationFailures");
+              originalFallbackReason = error.reason;
+              translation = {
+                text: delivery.text,
+                entities: delivery.entities ?? [],
+                sourceLanguage: "en",
+                translated: false,
+              };
+            } else {
+              throw error;
+            }
+          }
+        }
+        if (originalFallbackReason) {
+          const fallbackAfterHold = originalFallbackReason === "hold_expired";
+          if (fallbackAfterHold) recordQueueMetric("translationFallbacks");
+          logger.warn({
+            deliveryId: id,
+            reason: originalFallbackReason,
+            holdMinutes: Math.round(holdMs / 60_000),
+            fallbackAfterHold,
+          }, "Translation fallback policy permits sending the original text");
+          await pool.query(
+            "INSERT INTO delivery_attempts(delivery_id,status,detail) VALUES($1,'original_fallback',$2)",
+            [id, `translation_fallback:${originalFallbackReason}`],
+          );
+        } else if (translation?.translated) {
+          recordQueueMetric("translatedMessages");
+          logger.info({
+            deliveryId: id,
+            sourceLanguage: translation.sourceLanguage,
+            translated: translation.translated,
+          }, "LibreTranslate request finished");
+        }
       }
       const sourceText = translation?.text ?? delivery.text;
       const sourceEntities = translation?.entities ?? delivery.entities;
-      const translationStatus = translation
-        ? translation.translated ? "translated_libretranslate" : translation.sourceLanguage === "ar" ? "unchanged_arabic" : "not_needed"
-        : shouldTranslate ? "not_needed" : "not_requested";
+      const translationStatus = originalFallbackReason
+        ? "original_fallback"
+        : translation
+          ? translation.translated ? "translated_libretranslate" : translation.sourceLanguage === "ar" ? "unchanged_arabic" : "not_needed"
+          : shouldTranslate ? "not_needed" : "not_requested";
       const composed = await compose(
         source,
         destination,
@@ -331,29 +403,43 @@ export async function processDelivery(id: number, {
     const telegramFloodDelay = e instanceof TelegramApiError
       ? e.retryAfter
       : typeof e.seconds === "number" ? e.seconds : 0;
-    const delay = telegramFloodDelay > 0
+    let delay = telegramFloodDelay > 0
       ? telegramFloodDelay + 1
       : providerRetryDelay > 0
         ? providerRetryDelay + 1
         : translationFailure
-          ? Math.min(6 * 3600, 30 * 2 ** Math.min(10, Math.max(0, delivery.attempts - 1)))
+          ? TRANSLATION_RETRY_DELAYS_SECONDS[
+              Math.min(TRANSLATION_RETRY_DELAYS_SECONDS.length - 1, Math.max(0, delivery.attempts - 1))
+            ]!
           : Math.min(3600, 15 * 2 ** Math.max(0, delivery.attempts - 1));
+    if (translationFailure && status === "retrying") {
+      const firstAttemptAt = await firstDeliveryAttemptAt(id);
+      const elapsedMs = firstAttemptAt === null ? 0 : Date.now() - firstAttemptAt;
+      const remainingHoldSeconds = Math.max(1, Math.ceil((translationHoldMs() - elapsedMs) / 1000));
+      delay = Math.min(delay, remainingHoldSeconds);
+    }
     if (telegramFloodDelay > 0) blockedUntil = Date.now() + delay * 1000;
     const error = ambiguous ? "حالة إرسال غير مؤكدة؛ لا إعادة تلقائية لتجنب التكرار. راجع القناة وسجل معرّفات الرسائل قبل التدخل اليدوي." : safeError(e);
     await pool.query(`UPDATE message_deliveries SET status=$2,error=$3,next_attempt_at=now()+$4*interval '1 second',
       updated_at=now() WHERE id=$1`, [id, status, error, delay]);
-    await pool.query("INSERT INTO delivery_attempts(delivery_id,status,detail) VALUES($1,$2,$3)", [id, status, error]);
+    const attemptDetail = translationFailure && status === "retrying"
+      ? `translation_hold:${e.reason}`
+      : error;
+    await pool.query("INSERT INTO delivery_attempts(delivery_id,status,detail) VALUES($1,$2,$3)", [id, status, attemptDetail]);
     if (status === "retrying") recordQueueMetric("retryingDeliveries");
     if (status === "failed") recordQueueMetric("failedDeliveries");
     if (translationFailure) {
       recordQueueMetric("translationFailures");
+      if (status === "retrying") recordQueueMetric("translationHeld");
       logger.warn({
         deliveryId: id,
         reason: e.reason,
         retryable: e.retryable,
         status,
         retryInSeconds: status === "retrying" ? delay : null,
-      }, "Translation did not complete; no untranslated text was sent");
+      }, status === "retrying"
+        ? "Translation unavailable; delivery retained for retry"
+        : "Translation could not be retried; delivery was not sent");
     }
     await audit("error", "delivery", error);
   } finally {
@@ -415,10 +501,10 @@ async function tick() {
     logger.error({ message: safeError(e) }, "Worker tick failed");
   } finally { loopBusy = false; }
 }
-async function releaseTranslationRetries() {
+async function reportPersistedTranslationRetries() {
   const retrying = await pool.query(
-    `UPDATE message_deliveries
-     SET next_attempt_at=now(),updated_at=now()
+    `SELECT count(*)::int AS count
+     FROM message_deliveries
      WHERE status='retrying'
        AND (error ILIKE '%translation%' OR error ILIKE '%ترجمة%' OR error ILIKE '%argos%' OR error ILIKE '%mymemory%')`,
   );
@@ -427,13 +513,13 @@ async function releaseTranslationRetries() {
      SET status='retrying',attempts=0,error=NULL,next_attempt_at=now(),updated_at=now()
      WHERE status='failed' AND error LIKE 'لم ينتج عن النموذج نص عربي صالح%'`,
   );
-  const releasedDeliveries = retrying.rowCount ?? 0;
+  const persistedRetries = retrying.rows[0]?.count ?? 0;
   const requeuedInvalidTranslations = invalidTranslations.rowCount ?? 0;
-  if (releasedDeliveries || requeuedInvalidTranslations) {
+  if (persistedRetries || requeuedInvalidTranslations) {
     logger.info({
-      releasedDeliveries,
+      persistedRetries,
       requeuedInvalidTranslations,
-    }, "Released queued translations for retry after worker startup");
+    }, "Found persisted translation retries; scheduled backoff remains in place");
   }
 }
 export function startWorker() {
@@ -447,8 +533,8 @@ export function startWorker() {
           process.env.TRANSLATE_API_URL?.trim(),
         ),
       }, "LibreTranslate selected; Telegram reception does not wait for translation service");
-      return releaseTranslationRetries().catch(error => {
-        logger.warn({ message: safeError(error) }, "Could not release queued translations for retry");
+      return reportPersistedTranslationRetries().catch(error => {
+        logger.warn({ message: safeError(error) }, "Could not inspect persisted translation retries");
       });
     }
     return undefined;

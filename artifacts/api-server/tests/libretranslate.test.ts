@@ -52,15 +52,18 @@ test("LibreTranslate sends only the configured English-to-Arabic POST request", 
   });
 });
 
-test("LibreTranslate rate limits provide a bounded Retry-After delay", async () => {
+test("LibreTranslate rate limits preserve Retry-After for the persistent queue", async () => {
+  let calls = 0;
+  const waits: number[] = [];
   await withServer((_request, response) => {
+    calls += 1;
     response.statusCode = 429;
     response.setHeader("Retry-After", "120");
     response.end("rate limited");
   }, async baseUrl => {
     await withConfig(baseUrl, async () => {
       await assert.rejects(
-        translateLibreTranslateChunk("A message"),
+        translateLibreTranslateChunk("A message", { wait: async milliseconds => { waits.push(milliseconds); } }),
         (error) => error instanceof TranslationEngineError &&
           error.reason === "service_rate_limited" &&
           error.retryable &&
@@ -68,16 +71,21 @@ test("LibreTranslate rate limits provide a bounded Retry-After delay", async () 
       );
     });
   });
+  assert.equal(calls, 1);
+  assert.deepEqual(waits, []);
 });
 
 test("LibreTranslate service outages remain retryable without exposing response content", async () => {
+  const waits: number[] = [];
+  let calls = 0;
   await withServer((_request, response) => {
+    calls += 1;
     response.statusCode = 503;
     response.end("private upstream diagnostic");
   }, async baseUrl => {
     await withConfig(baseUrl, async () => {
       await assert.rejects(
-        translateLibreTranslateChunk("A message"),
+        translateLibreTranslateChunk("A message", { wait: async milliseconds => { waits.push(milliseconds); } }),
         (error) => error instanceof TranslationEngineError &&
           error.reason === "service_unavailable" &&
           error.retryable &&
@@ -86,6 +94,53 @@ test("LibreTranslate service outages remain retryable without exposing response 
       );
     });
   });
+  assert.equal(calls, 4);
+  assert.deepEqual(waits, [2_000, 5_000, 10_000]);
+});
+
+test("transient LibreTranslate failures retry internally and stop after the first successful response", async () => {
+  let calls = 0;
+  const waits: number[] = [];
+  await withServer((_request, response) => {
+    calls += 1;
+    if (calls < 3) {
+      response.statusCode = 503;
+      response.end("temporary failure");
+      return;
+    }
+    response.setHeader("Content-Type", "application/json");
+    response.end(JSON.stringify({ translatedText: "ترجمة ناجحة" }));
+  }, async baseUrl => {
+    await withConfig(baseUrl, async () => {
+      assert.equal(
+        await translateLibreTranslateChunk("A message", { wait: async milliseconds => { waits.push(milliseconds); } }),
+        "ترجمة ناجحة",
+      );
+    });
+  });
+  assert.equal(calls, 3);
+  assert.deepEqual(waits, [2_000, 5_000]);
+});
+
+test("LibreTranslate authorization and other client errors are not retried", async () => {
+  for (const [status, expectedReason] of [[401, "service_auth"], [403, "service_auth"], [400, "service_response"]] as const) {
+    let calls = 0;
+    const waits: number[] = [];
+    await withServer((_request, response) => {
+      calls += 1;
+      response.statusCode = status;
+      response.end("client error");
+    }, async baseUrl => {
+      await withConfig(baseUrl, async () => {
+        await assert.rejects(
+          translateLibreTranslateChunk("A message", { wait: async milliseconds => { waits.push(milliseconds); } }),
+          error => error instanceof TranslationEngineError && error.reason === expectedReason,
+        );
+      });
+    });
+    assert.equal(calls, 1);
+    assert.deepEqual(waits, []);
+  }
 });
 
 test("missing LibreTranslate URL fails safely and stays retryable", async () => {

@@ -8,6 +8,7 @@ import {
   TranslationEngineError,
   translateToArabic,
 } from "../src/lib/translation";
+import { applyFinancialGlossary } from "../src/lib/translation-glossary";
 
 test("Arabic source text passes through byte-for-byte without starting the translation engine", async () => {
   let calls = 0;
@@ -68,6 +69,22 @@ test("financial identifiers, prices, time, dates, handles, emails, and URLs stay
     assert.ok(requested.every(chunk => !chunk.includes(value)), `translator must not receive ${value}`);
   }
   assert.match(result.text, /\p{Script=Arabic}/u);
+});
+
+test("common financial terms use the Arabic glossary without sending them to LibreTranslate", async () => {
+  clearTranslationMemoryCache();
+  const requested: string[] = [];
+  const result = await translateToArabic("Bullish support resistance Long Short Bearish", [], async input => {
+    requested.push(input);
+    return input;
+  });
+  assert.deepEqual(requested, []);
+  assert.equal(result.text, "صعودي دعم مقاومة شراء بيع هبوطي");
+  assert.equal(result.translated, true);
+  assert.deepEqual(applyFinancialGlossary("long-term bullish"), {
+    text: "long-term صعودي",
+    applied: true,
+  });
 });
 
 test("punctuation and spacing survive when translation surrounds a protected ticker", async () => {
@@ -262,7 +279,7 @@ test("translation test endpoint returns the service's safe diagnostic", async ()
     });
     assert.equal(response.status, 502);
     assert.deepEqual(await response.json(), {
-      error: "تعذر الاتصال بخدمة LibreTranslate. لن يُرسل النص دون ترجمة. ستبقى الرسالة في الطابور وتُعاد المحاولة تلقائياً.",
+      error: "تعذر الاتصال بخدمة LibreTranslate. لن يُرسل النص دون ترجمة. ستبقى الرسالة في الطابور وتُعاد المحاولة تلقائياً؛ قد يُرسل الأصل كملاذ أخير بعد انتهاء المهلة.",
     });
   } finally {
     server.closeAllConnections();

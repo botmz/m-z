@@ -44,7 +44,7 @@ export class TranslationEngineError extends Error {
     const retryable = !["invalid_model", "invalid_request", "unsupported_language"].includes(reason);
     super(`${failureMessages[reason]} لن يُرسل النص دون ترجمة. ${
       retryable
-        ? "ستبقى الرسالة في الطابور وتُعاد المحاولة تلقائياً."
+        ? "ستبقى الرسالة في الطابور وتُعاد المحاولة تلقائياً؛ قد يُرسل الأصل كملاذ أخير بعد انتهاء المهلة."
         : "صحح سبب الفشل ثم أعد محاولة الرسالة."
     }`);
     this.name = "TranslationEngineError";

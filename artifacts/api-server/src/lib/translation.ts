@@ -3,6 +3,7 @@ import { pool } from "./store";
 import type { TelegramTextEntity } from "./source-reference";
 import { translateLibreTranslateChunk } from "./libretranslate";
 import { TranslationEngineError } from "./translation-errors";
+import { applyFinancialGlossary } from "./translation-glossary";
 import { logger } from "./logger";
 export { TranslationEngineError } from "./translation-errors";
 
@@ -125,7 +126,11 @@ async function translateWithFallback(
   if (translatedText.trim() && arabicLetterPattern.test(translatedText)) return translatedText;
 
   if (depth >= FALLBACK_MAX_DEPTH) {
-    throw new TranslationEngineError("invalid_translation");
+    logger.info({
+      inputBytes: Buffer.byteLength(text, "utf8"),
+      depth,
+    }, "Kept an untranslated term after reaching the translation split limit");
+    return text;
   }
   const split = splitTranslationFallback(text);
   if (!split) {
@@ -159,11 +164,9 @@ async function translateCachedChunk(text: string, translateChunk: ChunkTranslato
 
   const translation = (async () => {
     const translatedText = await translateWithFallback(text, translateChunk);
-    if (!arabicLetterPattern.test(translatedText)) {
-      throw new TranslationEngineError("invalid_translation");
-    }
-    rememberTranslation(key, translatedText);
-    return { text: translatedText, sourceLanguage: "en", translated: true };
+    const translated = arabicLetterPattern.test(translatedText);
+    if (translated) rememberTranslation(key, translatedText);
+    return { text: translatedText, sourceLanguage: "en", translated };
   })();
   inFlightTranslations.set(key, translation);
   try {
@@ -292,6 +295,22 @@ async function translatePlainText(
   return { text: result, sourceLanguage, translated };
 }
 
+async function translatePlainTextWithGlossary(
+  text: string,
+  translateChunk: (chunk: string) => Promise<ProviderTranslation>,
+): Promise<ProviderTranslation> {
+  const pieces = splitAroundProtectedTokens(text);
+  let applied = false;
+  const prepared = pieces.map((piece, index) => {
+    if (index % 2 === 1) return piece;
+    const result = applyFinancialGlossary(piece);
+    applied ||= result.applied;
+    return result.text;
+  }).join("");
+  const result = await translatePlainText(prepared, translateChunk);
+  return applied ? { ...result, sourceLanguage: "en", translated: true } : result;
+}
+
 async function translateParts(
   text: string,
   entities: TelegramTextEntity[],
@@ -311,7 +330,7 @@ async function translateParts(
   const outputEntities: TelegramTextEntity[] = [];
 
   const appendPlain = async (part: string) => {
-    const result = await translatePlainText(part, translateChunk);
+    const result = await translatePlainTextWithGlossary(part, translateChunk);
     output += result.text;
     translated ||= result.translated;
     if (result.translated && result.sourceLanguage !== "unknown") sourceLanguage = result.sourceLanguage;
@@ -321,7 +340,7 @@ async function translateParts(
   for (const entity of linkedEntities) {
     if (entity.offset < cursor) continue;
     await appendPlain(text.slice(cursor, entity.offset));
-    const label = await translatePlainText(text.slice(entity.offset, entity.offset + entity.length), translateChunk);
+    const label = await translatePlainTextWithGlossary(text.slice(entity.offset, entity.offset + entity.length), translateChunk);
     if (label.text) {
       outputEntities.push({
         className: "MessageEntityTextUrl",
@@ -346,12 +365,47 @@ async function translateParts(
   };
 }
 
+function isOrdinaryEnglishSentence(text: string): boolean {
+  if (arabicLetterPattern.test(text)) return false;
+  const withoutProtectedValues = text.replace(new RegExp(protectedTokenPattern.source, "gu"), " ");
+  const words = withoutProtectedValues.match(/[A-Za-z]+(?:['’][A-Za-z]+)?/gu) ?? [];
+  if (words.length >= 4) return true;
+  if (words.length < 2) return false;
+  if (/[.!?]/u.test(withoutProtectedValues)) return true;
+
+  const sentenceWords = new Set([
+    "a", "an", "and", "are", "as", "at", "but", "by", "for", "from", "has", "have",
+    "in", "into", "is", "it", "its", "of", "on", "or", "that", "the", "their",
+    "this", "to", "was", "were", "will", "with", "rose", "rises", "fell", "fall",
+    "increased", "increases", "decreased", "decreases", "remains", "remained",
+  ]);
+  return words.some(word => sentenceWords.has(word.toLowerCase())) ||
+    (words[0]![0] === words[0]![0]!.toUpperCase() &&
+      words.slice(1).some(word => word[0] === word[0]!.toLowerCase()));
+}
+
+async function translateAndValidate(
+  text: string,
+  entities: TelegramTextEntity[],
+  translateChunk: (chunk: string) => Promise<ProviderTranslation>,
+): Promise<TranslationResult> {
+  const result = await translateParts(text, entities, translateChunk);
+  if (!result.translated && isOrdinaryEnglishSentence(text)) {
+    throw new TranslationEngineError("invalid_translation");
+  }
+  return result;
+}
+
 export async function translateToArabic(
   text: string,
   entities: TelegramTextEntity[] = [],
   translateChunk: ChunkTranslator = translateLibreTranslateChunk,
 ): Promise<TranslationResult> {
-  return translateParts(text, entities, (chunk) => translateCachedChunk(chunk, translateChunk));
+  return translateAndValidate(
+    text,
+    entities,
+    chunk => translateCachedChunk(chunk, translateChunk),
+  );
 }
 
 export async function translateMessageToArabic(
@@ -387,5 +441,5 @@ export async function translateMessageToArabic(
     return translation;
   };
 
-  return translateParts(text, entities, cacheTranslation);
+  return translateAndValidate(text, entities, cacheTranslation);
 }
