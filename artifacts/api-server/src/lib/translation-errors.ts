@@ -13,7 +13,8 @@ export type TranslationFailureReason =
   | "service_auth"
   | "service_rate_limited"
   | "service_unavailable"
-  | "service_response";
+  | "service_response"
+  | "all_providers_failed";
 
 const failureMessages: Record<TranslationFailureReason, string> = {
   engine_unavailable: "تعذر استخدام محرك الترجمة.",
@@ -26,11 +27,12 @@ const failureMessages: Record<TranslationFailureReason, string> = {
   invalid_request: "تعذر تجهيز نص الرسالة للترجمة.",
   timeout: "انتهت مهلة الترجمة.",
   unsupported_language: "لغة الرسالة غير مدعومة.",
-  service_configuration: "لم يُضبط رابط LibreTranslate.",
-  service_auth: "رفضت خدمة LibreTranslate الطلب.",
-  service_rate_limited: "حدّت خدمة LibreTranslate من الطلبات.",
-  service_unavailable: "تعذر الاتصال بخدمة LibreTranslate.",
-  service_response: "أعادت خدمة LibreTranslate استجابة غير صالحة.",
+  service_configuration: "لم تُضبط بيانات محرك الترجمة.",
+  service_auth: "رفض مزود الترجمة الطلب.",
+  service_rate_limited: "بلغ مزود الترجمة حد الطلبات.",
+  service_unavailable: "تعذر الاتصال بمزود الترجمة.",
+  service_response: "أعاد مزود الترجمة استجابة غير صالحة.",
+  all_providers_failed: "تعذرت الترجمة من جميع المحركات المتاحة.",
 };
 
 export class TranslationEngineError extends Error {
@@ -42,11 +44,10 @@ export class TranslationEngineError extends Error {
     options: { retryAfterSeconds?: number } = {},
   ) {
     const retryable = !["invalid_model", "invalid_request", "unsupported_language"].includes(reason);
-    super(`${failureMessages[reason]} لن يُرسل النص دون ترجمة. ${
-      retryable
-        ? "ستبقى الرسالة في الطابور وتُعاد المحاولة تلقائياً؛ قد يُرسل الأصل كملاذ أخير بعد انتهاء المهلة."
-        : "صحح سبب الفشل ثم أعد محاولة الرسالة."
-    }`);
+    const fallback = reason === "unsupported_language"
+      ? "ستمر الرسالة كما هي."
+      : "سيحاول النظام محركاً مجانياً آخر، وإذا فشلت المحركات كلها فسيُرسل النص الأصلي.";
+    super(`${failureMessages[reason]} ${fallback}`);
     this.name = "TranslationEngineError";
     this.retryable = retryable;
     this.retryAfterSeconds = options.retryAfterSeconds;

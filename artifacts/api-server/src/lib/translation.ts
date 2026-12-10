@@ -1,14 +1,15 @@
 import { createHash } from "node:crypto";
 import { pool } from "./store";
 import type { TelegramTextEntity } from "./source-reference";
-import { translateLibreTranslateChunk } from "./libretranslate";
+import { translateWithProviderFallback } from "./translation-providers";
+import { DEFAULT_GEMINI_MODEL } from "./gemini-translation";
 import { TranslationEngineError } from "./translation-errors";
 import { applyFinancialGlossary } from "./translation-glossary";
 import { logger } from "./logger";
 export { TranslationEngineError } from "./translation-errors";
 
-const PROVIDER = "libretranslate";
-const MODEL = "libretranslate-en-ar-v1";
+const PROVIDER = "translation-chain";
+const MODEL = process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
 const TARGET_LANGUAGE = "ar";
 const MAX_CHUNK_BYTES = 1_800;
 const CACHE_TTL_MS = 5 * 60_000;
@@ -399,7 +400,7 @@ async function translateAndValidate(
 export async function translateToArabic(
   text: string,
   entities: TelegramTextEntity[] = [],
-  translateChunk: ChunkTranslator = translateLibreTranslateChunk,
+  translateChunk: ChunkTranslator = translateWithProviderFallback,
 ): Promise<TranslationResult> {
   return translateAndValidate(
     text,
@@ -412,7 +413,7 @@ export async function translateMessageToArabic(
   messageId: number,
   text: string,
   entities: TelegramTextEntity[] = [],
-  translateChunk: ChunkTranslator = translateLibreTranslateChunk,
+  translateChunk: ChunkTranslator = translateWithProviderFallback,
 ): Promise<TranslationResult> {
   const cacheTranslation = async (chunk: string): Promise<ProviderTranslation> => {
     const inputHash = createHash("sha256").update(chunk).digest("hex");
