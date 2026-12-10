@@ -9,6 +9,7 @@ import {
   translateToArabic,
 } from "../src/lib/translation";
 import { applyFinancialGlossary } from "../src/lib/translation-glossary";
+import { translateWithProviderFallback } from "../src/lib/translation-providers";
 
 test("Arabic source text passes through byte-for-byte without starting the translation engine", async () => {
   let calls = 0;
@@ -85,6 +86,34 @@ test("common financial terms use the Arabic glossary without sending them to Lib
     text: "long-term صعودي",
     applied: true,
   });
+});
+
+test("Forex sentence falls back from a failed Gemini request and preserves market values", async () => {
+  clearTranslationMemoryCache();
+  const requests: string[] = [];
+  const input = "Bullish gold prices rose 18 pips to 2,675.45 as XAUUSD advanced.";
+  const result = await translateToArabic(input, [], chunk => translateWithProviderFallback(chunk, [
+    {
+      name: "gemini",
+      translate: async () => { throw new TranslationEngineError("service_rate_limited"); },
+    },
+    {
+      name: "mymemory",
+      translate: async text => {
+        requests.push(text);
+        return `ترجمة ${text}`;
+      },
+    },
+  ]));
+
+  assert.equal(result.translated, true);
+  assert.match(result.text, /صعودي/u);
+  assert.match(result.text, /XAUUSD/u);
+  assert.match(result.text, /18/u);
+  assert.match(result.text, /2,675\.45/u);
+  assert.match(result.text, /\p{Script=Arabic}/u);
+  assert.ok(requests.length > 0);
+  assert.ok(requests.every(text => !/XAUUSD|2,675\.45|18/u.test(text)));
 });
 
 test("punctuation and spacing survive when translation surrounds a protected ticker", async () => {
@@ -279,7 +308,7 @@ test("translation test endpoint returns the service's safe diagnostic", async ()
     });
     assert.equal(response.status, 502);
     assert.deepEqual(await response.json(), {
-      error: "تعذر الاتصال بخدمة LibreTranslate. لن يُرسل النص دون ترجمة. ستبقى الرسالة في الطابور وتُعاد المحاولة تلقائياً؛ قد يُرسل الأصل كملاذ أخير بعد انتهاء المهلة.",
+      error: "تعذر الاتصال بمزود الترجمة. سيحاول النظام محركاً مجانياً آخر، وإذا فشلت المحركات كلها فسيُرسل النص الأصلي.",
     });
   } finally {
     server.closeAllConnections();
