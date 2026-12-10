@@ -157,6 +157,31 @@ test("Gemini switches keys when the provider reports quota exhaustion or overloa
   });
 });
 
+test("Gemini tries the next key when the first key is rejected", async () => {
+  const receivedKeys: string[] = [];
+  let requestNumber = 0;
+  await withServer((request, response) => {
+    receivedKeys.push(String(request.headers["x-goog-api-key"]));
+    requestNumber += 1;
+    response.setHeader("Content-Type", "application/json");
+    if (requestNumber === 1) {
+      response.statusCode = 403;
+      response.end(JSON.stringify({ error: { status: "PERMISSION_DENIED", message: "API key rejected." } }));
+      return;
+    }
+    response.end(JSON.stringify({
+      candidates: [{ content: { parts: [{ text: "تمت الترجمة." }] } }],
+    }));
+  }, async endpoint => {
+    assert.equal(await translateGeminiChunk("English text.", {
+      apiKeys: ["rejected-test-key", "working-test-key"],
+      endpoint,
+      allowRequest: () => true,
+    }), "تمت الترجمة.");
+    assert.deepEqual(receivedKeys, ["rejected-test-key", "working-test-key"]);
+  });
+});
+
 test("Gemini can use the next key when only the first key reaches the local request limit", async () => {
   const receivedKeys: string[] = [];
   const allowedKeyIndexes: number[] = [];

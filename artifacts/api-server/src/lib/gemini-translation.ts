@@ -59,7 +59,7 @@ function classifyResponseFailure(status: number, body?: GeminiResponse): Transla
 }
 
 function canTryNextApiKey(error: TranslationEngineError): boolean {
-  return ["service_rate_limited", "service_unavailable", "timeout"].includes(error.reason);
+  return ["service_auth", "service_rate_limited", "service_unavailable", "timeout"].includes(error.reason);
 }
 
 export async function translateGeminiChunk(
