@@ -33,13 +33,13 @@ type GeminiResponse = {
 };
 
 export function configuredGeminiApiKeys(): string[] {
-  const pluralKeys = (process.env.GEMINI_API_KEYS ?? "")
+  const parseKeys = (value: string | undefined) => (value ?? "")
     .split(",")
     .map(key => key.trim())
     .filter(Boolean);
-  const keys = pluralKeys.length
-    ? pluralKeys
-    : [process.env.GEMINI_API_KEY?.trim() ?? ""].filter(Boolean);
+  const pluralKeys = parseKeys(process.env.GEMINI_API_KEYS);
+  const legacyKeys = parseKeys(process.env.GEMINI_API_KEY);
+  const keys = pluralKeys.length ? pluralKeys : legacyKeys;
   return [...new Set(keys)];
 }
 

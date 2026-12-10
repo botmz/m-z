@@ -86,6 +86,10 @@ test("Gemini reads comma-separated keys in order and falls back to the legacy si
 
     process.env.GEMINI_API_KEYS = " , ";
     assert.deepEqual(configuredGeminiApiKeys(), ["legacy-key"]);
+
+    delete process.env.GEMINI_API_KEYS;
+    process.env.GEMINI_API_KEY = "legacy-first-key, legacy-second-key";
+    assert.deepEqual(configuredGeminiApiKeys(), ["legacy-first-key", "legacy-second-key"]);
   } finally {
     if (previousKeys === undefined) delete process.env.GEMINI_API_KEYS;
     else process.env.GEMINI_API_KEYS = previousKeys;
