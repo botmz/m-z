@@ -84,10 +84,16 @@ test("provider chain rejects English output and exposes only safe failure reason
 
 test("LibreTranslate is omitted unless its URL is configured", () => {
   const previousKey = process.env.GEMINI_API_KEY;
+  const previousKeys = process.env.GEMINI_API_KEYS;
   const previousUrl = process.env.TRANSLATE_API_URL;
   try {
+    delete process.env.GEMINI_API_KEYS;
     process.env.GEMINI_API_KEY = "local-test-key";
     delete process.env.TRANSLATE_API_URL;
+    assert.deepEqual(configuredTranslationProviders().map(provider => provider.name), ["gemini", "mymemory"]);
+
+    delete process.env.GEMINI_API_KEY;
+    process.env.GEMINI_API_KEYS = "first-local-key, second-local-key";
     assert.deepEqual(configuredTranslationProviders().map(provider => provider.name), ["gemini", "mymemory"]);
 
     process.env.TRANSLATE_API_URL = "http://127.0.0.1:12345";
@@ -98,6 +104,8 @@ test("LibreTranslate is omitted unless its URL is configured", () => {
   } finally {
     if (previousKey === undefined) delete process.env.GEMINI_API_KEY;
     else process.env.GEMINI_API_KEY = previousKey;
+    if (previousKeys === undefined) delete process.env.GEMINI_API_KEYS;
+    else process.env.GEMINI_API_KEYS = previousKeys;
     if (previousUrl === undefined) delete process.env.TRANSLATE_API_URL;
     else process.env.TRANSLATE_API_URL = previousUrl;
   }

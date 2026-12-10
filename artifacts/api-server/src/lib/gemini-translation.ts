@@ -13,6 +13,7 @@ const TRANSLATION_INSTRUCTIONS = [
 
 type GeminiOptions = {
   apiKey?: string;
+  apiKeys?: string[];
   model?: string;
   endpoint?: string;
   fetcher?: typeof fetch;
@@ -24,14 +25,51 @@ type GeminiResponse = {
   candidates?: Array<{
     content?: { parts?: Array<{ text?: string }> };
   }>;
+  error?: {
+    status?: string;
+    message?: string;
+    details?: Array<{ reason?: string }>;
+  };
 };
+
+export function configuredGeminiApiKeys(): string[] {
+  const pluralKeys = (process.env.GEMINI_API_KEYS ?? "")
+    .split(",")
+    .map(key => key.trim())
+    .filter(Boolean);
+  const keys = pluralKeys.length
+    ? pluralKeys
+    : [process.env.GEMINI_API_KEY?.trim() ?? ""].filter(Boolean);
+  return [...new Set(keys)];
+}
+
+function classifyResponseFailure(status: number, body?: GeminiResponse): TranslationEngineError {
+  const providerStatus = body?.error?.status?.toUpperCase() ?? "";
+  const providerMessage = body?.error?.message?.toLowerCase() ?? "";
+  const detailReasons = body?.error?.details?.map(detail => detail.reason?.toUpperCase() ?? "") ?? [];
+  const quotaExceeded = providerStatus === "RESOURCE_EXHAUSTED" ||
+    detailReasons.some(reason => /QUOTA|RATE_LIMIT|RESOURCE_EXHAUSTED/u.test(reason)) ||
+    /quota|rate.?limit|resource exhausted/u.test(providerMessage);
+
+  if (status === 429 || quotaExceeded) return new TranslationEngineError("service_rate_limited");
+  if (status === 408) return new TranslationEngineError("timeout");
+  if (status === 401 || status === 403) return new TranslationEngineError("service_auth");
+  if (status >= 500) return new TranslationEngineError("service_unavailable");
+  return new TranslationEngineError("service_response");
+}
+
+function canTryNextApiKey(error: TranslationEngineError): boolean {
+  return ["service_rate_limited", "service_unavailable", "timeout"].includes(error.reason);
+}
 
 export async function translateGeminiChunk(
   text: string,
   options: GeminiOptions = {},
 ): Promise<string> {
-  const apiKey = options.apiKey ?? process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey) throw new TranslationEngineError("service_configuration");
+  const apiKeys = options.apiKeys ?? (options.apiKey
+    ? [options.apiKey]
+    : configuredGeminiApiKeys());
+  if (!apiKeys.length) throw new TranslationEngineError("service_configuration");
 
   const model = (options.model ?? process.env.GEMINI_MODEL ?? DEFAULT_GEMINI_MODEL)
     .trim()
@@ -43,49 +81,61 @@ export async function translateGeminiChunk(
   const allowRequest = options.allowRequest ?? (() => geminiTranslationLimiter.tryAcquire());
   if (!allowRequest()) throw new TranslationEngineError("service_rate_limited");
 
-  let response: Response;
-  try {
-    response = await (options.fetcher ?? fetch)(
-      options.endpoint ?? `${API_ROOT}/${encodeURIComponent(model)}:generateContent`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-goog-api-key": apiKey,
+  let lastFailure: TranslationEngineError | undefined;
+  for (const apiKey of apiKeys) {
+    let response: Response;
+    try {
+      response = await (options.fetcher ?? fetch)(
+        options.endpoint ?? `${API_ROOT}/${encodeURIComponent(model)}:generateContent`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": apiKey,
+          },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: TRANSLATION_INSTRUCTIONS }] },
+            contents: [{ role: "user", parts: [{ text }] }],
+            generationConfig: { temperature: 0 },
+          }),
+          signal: AbortSignal.timeout(options.timeoutMs ?? 20_000),
         },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: TRANSLATION_INSTRUCTIONS }] },
-          contents: [{ role: "user", parts: [{ text }] }],
-          generationConfig: { temperature: 0 },
-        }),
-        signal: AbortSignal.timeout(options.timeoutMs ?? 20_000),
-      },
-    );
-  } catch (error) {
-    const timedOut = error instanceof Error &&
-      (error.name === "TimeoutError" || error.name === "AbortError");
-    throw new TranslationEngineError(timedOut ? "timeout" : "service_unavailable");
+      );
+    } catch (error) {
+      const timedOut = error instanceof Error &&
+        (error.name === "TimeoutError" || error.name === "AbortError");
+      lastFailure = new TranslationEngineError(timedOut ? "timeout" : "service_unavailable");
+      if (!canTryNextApiKey(lastFailure)) break;
+      continue;
+    }
+
+    let body: GeminiResponse | undefined;
+    if (!response.ok) {
+      try {
+        body = await response.json() as GeminiResponse;
+      } catch {
+        // Keep only a safe typed failure; provider diagnostics may contain sensitive data.
+      }
+      lastFailure = classifyResponseFailure(response.status, body);
+      if (!canTryNextApiKey(lastFailure)) break;
+      continue;
+    }
+
+    try {
+      body = await response.json() as GeminiResponse;
+    } catch {
+      lastFailure = new TranslationEngineError("service_response");
+      break;
+    }
+
+    const translated = body.candidates?.[0]?.content?.parts
+      ?.map(part => part.text ?? "")
+      .join("")
+      .trim();
+    if (translated) return translated;
+    lastFailure = new TranslationEngineError("invalid_translation");
+    break;
   }
 
-  if (response.status === 429) throw new TranslationEngineError("service_rate_limited");
-  if (response.status === 401 || response.status === 403) {
-    throw new TranslationEngineError("service_auth");
-  }
-  if (response.status === 408) throw new TranslationEngineError("timeout");
-  if (response.status >= 500) throw new TranslationEngineError("service_unavailable");
-  if (!response.ok) throw new TranslationEngineError("service_response");
-
-  let body: GeminiResponse;
-  try {
-    body = await response.json() as GeminiResponse;
-  } catch {
-    throw new TranslationEngineError("service_response");
-  }
-
-  const translated = body.candidates?.[0]?.content?.parts
-    ?.map(part => part.text ?? "")
-    .join("")
-    .trim();
-  if (!translated) throw new TranslationEngineError("invalid_translation");
-  return translated;
+  throw lastFailure ?? new TranslationEngineError("service_configuration");
 }

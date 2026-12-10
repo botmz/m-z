@@ -1,5 +1,5 @@
 import { logger } from "./logger";
-import { translateGeminiChunk, DEFAULT_GEMINI_MODEL } from "./gemini-translation";
+import { translateGeminiChunk, DEFAULT_GEMINI_MODEL, configuredGeminiApiKeys } from "./gemini-translation";
 import { translateLibreTranslateChunk } from "./libretranslate";
 import { translateMyMemoryChunk } from "./mymemory-translation";
 import { TranslationEngineError } from "./translation-errors";
@@ -11,7 +11,7 @@ type Provider = {
 
 export function configuredTranslationProviders(): Provider[] {
   const providers: Provider[] = [];
-  if (process.env.GEMINI_API_KEY?.trim()) {
+  if (configuredGeminiApiKeys().length) {
     providers.push({ name: "gemini", translate: translateGeminiChunk });
   }
   providers.push({ name: "mymemory", translate: translateMyMemoryChunk });

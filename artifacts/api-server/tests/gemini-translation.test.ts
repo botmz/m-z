@@ -3,6 +3,7 @@ import { after, test } from "node:test";
 import { createServer, type Server } from "node:http";
 import {
   DEFAULT_GEMINI_MODEL,
+  configuredGeminiApiKeys,
   translateGeminiChunk,
 } from "../src/lib/gemini-translation";
 import { TranslationEngineError } from "../src/lib/translation-errors";
@@ -69,6 +70,90 @@ test("Gemini 429 returns a safe typed rate-limit error", async () => {
         !error.message.includes("local-test-key") &&
         !error.message.includes("private provider diagnostic"),
     );
+  });
+});
+
+test("Gemini reads comma-separated keys in order and falls back to the legacy single key", () => {
+  const previousKeys = process.env.GEMINI_API_KEYS;
+  const previousKey = process.env.GEMINI_API_KEY;
+  try {
+    process.env.GEMINI_API_KEYS = " first-key, second-key, first-key ,, ";
+    process.env.GEMINI_API_KEY = "legacy-key";
+    assert.deepEqual(configuredGeminiApiKeys(), ["first-key", "second-key"]);
+
+    delete process.env.GEMINI_API_KEYS;
+    assert.deepEqual(configuredGeminiApiKeys(), ["legacy-key"]);
+
+    process.env.GEMINI_API_KEYS = " , ";
+    assert.deepEqual(configuredGeminiApiKeys(), ["legacy-key"]);
+  } finally {
+    if (previousKeys === undefined) delete process.env.GEMINI_API_KEYS;
+    else process.env.GEMINI_API_KEYS = previousKeys;
+    if (previousKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = previousKey;
+  }
+});
+
+test("Gemini starts with key one, switches after 429, and returns to key one next time", async () => {
+  const receivedKeys: string[] = [];
+  let requestNumber = 0;
+  await withServer((request, response) => {
+    receivedKeys.push(String(request.headers["x-goog-api-key"]));
+    requestNumber += 1;
+    response.setHeader("Content-Type", "application/json");
+    if (requestNumber === 1) {
+      response.statusCode = 429;
+      response.end(JSON.stringify({ error: { status: "RESOURCE_EXHAUSTED" } }));
+      return;
+    }
+    response.end(JSON.stringify({
+      candidates: [{ content: { parts: [{ text: "ارتفعت الأسعار." }] } }],
+    }));
+  }, async endpoint => {
+    const options = {
+      apiKeys: ["first-test-key", "second-test-key"],
+      endpoint,
+      allowRequest: () => true,
+    };
+    assert.equal(await translateGeminiChunk("Prices rose.", options), "ارتفعت الأسعار.");
+    assert.equal(await translateGeminiChunk("Prices rose again.", options), "ارتفعت الأسعار.");
+    assert.deepEqual(receivedKeys, ["first-test-key", "second-test-key", "first-test-key"]);
+  });
+});
+
+test("Gemini switches keys when the provider reports quota exhaustion or overload", async () => {
+  const receivedKeys: string[] = [];
+  let requestNumber = 0;
+  await withServer((request, response) => {
+    receivedKeys.push(String(request.headers["x-goog-api-key"]));
+    requestNumber += 1;
+    response.setHeader("Content-Type", "application/json");
+    if (requestNumber === 1 || requestNumber === 3) {
+      response.statusCode = requestNumber === 1 ? 403 : 503;
+      response.end(JSON.stringify({
+        error: {
+          ...(requestNumber === 1 ? { status: "RESOURCE_EXHAUSTED", message: "Quota exceeded." } : {}),
+        },
+      }));
+      return;
+    }
+    response.end(JSON.stringify({
+      candidates: [{ content: { parts: [{ text: "ترجمة ناجحة." }] } }],
+    }));
+  }, async endpoint => {
+    const options = {
+      apiKeys: ["first-test-key", "second-test-key"],
+      endpoint,
+      allowRequest: () => true,
+    };
+    assert.equal(await translateGeminiChunk("English text.", options), "ترجمة ناجحة.");
+    assert.equal(await translateGeminiChunk("More English text.", options), "ترجمة ناجحة.");
+    assert.deepEqual(receivedKeys, [
+      "first-test-key",
+      "second-test-key",
+      "first-test-key",
+      "second-test-key",
+    ]);
   });
 });
 

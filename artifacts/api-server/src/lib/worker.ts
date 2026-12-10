@@ -8,6 +8,7 @@ import { resolveWorkerHealth, type WorkerHeartbeat } from "./worker-health";
 import { normalizeRouteContentSettings, routeContentSettingsKey, routeAllowsMedia, isRouteMessageExcluded } from "./route-content";
 import { processPendingSignature, recordCompletedDeliverySignature, recoverInterruptedSignatures } from "./signature-worker";
 import { translateMessageToArabic, TranslationEngineError, translationMemoryCacheStats } from "./translation";
+import { configuredGeminiApiKeys } from "./gemini-translation";
 import { recordQueueMetric, takeQueueMetricSnapshot } from "./queue-metrics";
 import type { PoolClient } from "@workspace/db";
 
@@ -65,7 +66,7 @@ async function reportRuntimeMetrics(now: number) {
       },
       cpu: { node: nodeCpuSinceLastReport },
       translationProviders: {
-        geminiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+        geminiConfigured: configuredGeminiApiKeys().length > 0,
         libreTranslateConfigured: Boolean(process.env.TRANSLATE_API_URL?.trim()),
         myMemoryAvailable: true,
       },
@@ -488,7 +489,7 @@ export function startWorker() {
   void settings().then(config => {
     if (config.translationEnabled) {
       logger.info({
-        geminiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+        geminiConfigured: configuredGeminiApiKeys().length > 0,
         libreTranslateConfigured: Boolean(process.env.TRANSLATE_API_URL?.trim()),
         geminiModel: process.env.GEMINI_MODEL?.trim() || undefined,
       }, "Translation provider chain enabled; Telegram reception does not wait for translation services");
