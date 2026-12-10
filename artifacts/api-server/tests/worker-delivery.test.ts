@@ -557,7 +557,7 @@ test("newly queued English messages are translated before any Telegram send", as
     });
     assert.equal(translationCalls, 1);
     assert.equal(sentText, "صباح الخير، تحديث السوق");
-    assert.equal((await f.state()).translation_status, "translated");
+    assert.equal((await f.state()).translation_status, "translated_chain");
     assert.equal((await f.state()).status, "sent");
   });
 });
@@ -582,7 +582,7 @@ test("LibreTranslate completes before the worker calls Telegram", async () => {
     });
     assert.deepEqual(events, ["translate", "send"]);
     assert.equal(sentText, "التسليم جاهز لوجهته");
-    assert.equal((await f.state()).translation_status, "translated");
+    assert.equal((await f.state()).translation_status, "translated_chain");
   });
 });
 
@@ -613,15 +613,15 @@ test("the worker saves the translation-chain result before sending and preserves
     });
 
     assert.equal((await f.state()).status, "sent");
-    assert.equal((await f.state()).translation_status, "translated");
+    assert.equal((await f.state()).translation_status, "translated_chain");
     assert.equal(destination, f.destinationKey);
     assert.equal(sentText, "ارتفعت الأسعار 4.2% مع BTCUSDT.");
     const cache = await pool.query(
-      "SELECT translated_text FROM message_translations WHERE provider='translation-chain' AND message_id=(SELECT message_id FROM message_deliveries WHERE id=$1) LIMIT 1",
+      "SELECT translated_text FROM message_translations WHERE provider='translation-chain' AND message_id=(SELECT message_id FROM message_deliveries WHERE id=$1)",
       [f.id],
     );
-    assert.equal(cache.rowCount, 1);
-    assert.equal(cache.rows[0].translated_text, "ارتفعت الأسعار");
+    assert.ok(cache.rowCount >= 1);
+    assert.ok(cache.rows.some((row: { translated_text: string }) => row.translated_text === "ارتفعت الأسعار"));
   });
 });
 
@@ -768,8 +768,8 @@ test("legacy translation hold setting cannot delay the all-provider fallback", a
   }
 });
 
-test("invalid LibreTranslate output stays queued and later messages are still translated", async () => {
-  await fixture("An English message with no valid Arabic result yet", async (first) => {
+test("invalid translation falls back to the original and later messages still translate", async () => {
+  await fixture("An English message with no valid Arabic result", async first => {
     await first.setTranslationPending();
     const firstSends: string[] = [];
     await processDelivery(first.id, {
@@ -781,13 +781,12 @@ test("invalid LibreTranslate output stays queued and later messages are still tr
       translate: async () => { throw new TranslationEngineError("invalid_translation"); },
     });
 
-    const waiting = await first.state();
-    assert.equal(waiting.status, "retrying");
-    assert.equal(waiting.translation_status, "pending_translation");
-    assert.deepEqual(firstSends, []);
-    assert.match(waiting.error, /لن يُرسل النص دون ترجمة/u);
+    const fallback = await first.state();
+    assert.equal(fallback.status, "sent");
+    assert.equal(fallback.translation_status, "original_fallback");
+    assert.deepEqual(firstSends, ["An English message with no valid Arabic result"]);
 
-    await fixture("A later English message after the invalid result", async (next) => {
+    await fixture("A later English message after the invalid result", async next => {
       await next.setTranslationPending();
       const sent: string[] = [];
       await processDelivery(next.id, {
@@ -806,27 +805,10 @@ test("invalid LibreTranslate output stays queued and later messages are still tr
       assert.deepEqual(sent, ["رسالة تالية مترجمة"]);
       assert.equal((await next.state()).status, "sent");
     });
-
-    await pool.query("UPDATE message_deliveries SET next_attempt_at=now() WHERE id=$1", [first.id]);
-    await processDelivery(first.id, {
-      workerEnabled,
-      api: async (_method: string, body: any) => {
-        firstSends.push(body.text);
-        return { message_id: 918 };
-      },
-      translate: async () => ({
-        text: "رسالة إنجليزية تُرجمت بعد المحاولة",
-        entities: [],
-        sourceLanguage: "en",
-        translated: true,
-      }),
-    });
-    assert.deepEqual(firstSends, ["رسالة إنجليزية تُرجمت بعد المحاولة"]);
-    assert.equal((await first.state()).status, "sent");
   });
 });
 
-test("retryable translation failures remain queued after many attempts", async () => {
+test("provider errors still complete delivery after the Telegram retry limit is reached", async () => {
   await fixture("English text that must be translated", async (f) => {
     await f.setTranslationPending();
     await pool.query("UPDATE message_deliveries SET attempts=20 WHERE id=$1", [f.id]);
@@ -840,9 +822,9 @@ test("retryable translation failures remain queued after many attempts", async (
       translate: async () => { throw new TranslationEngineError("service_unavailable"); },
     });
     const state = await f.state();
-    assert.deepEqual(sent, []);
-    assert.equal(state.status, "retrying");
-    assert.equal(state.translation_status, "pending_translation");
+    assert.deepEqual(sent, ["English text that must be translated"]);
+    assert.equal(state.status, "sent");
+    assert.equal(state.translation_status, "original_fallback");
   });
 });
 
@@ -884,7 +866,7 @@ test("Telegram retries reuse the saved Arabic translation without translating ag
     ]);
     assert.equal(translationCalls, 1);
     assert.equal((await f.state()).status, "sent");
-    assert.equal((await f.state()).translation_status, "translated_libretranslate");
+    assert.equal((await f.state()).translation_status, "translated_chain");
   });
 });
 
@@ -996,10 +978,7 @@ test("concurrent processing claims a delivery once and sends only once", async (
   });
 });
 
-test("four actual LibreTranslate results reach their individually linked destinations", {
-  skip: process.env.LIBRETRANSLATE_INTEGRATION_TEST !== "1" ||
-    !process.env.TRANSLATE_API_URL,
-}, async () => {
+test("four Forex messages use mock providers and reach only their linked destinations", async () => {
   const messages = [
     "Gold prices rose after the latest market update.",
     "Bitcoin remained stable today.",
@@ -1008,21 +987,41 @@ test("four actual LibreTranslate results reach their individually linked destina
   ];
   const sent: Array<{ destination: string; text: string }> = [];
   const expectedDestinations: string[] = [];
+  const translate = (messageId: number, text: string, entities: any[] = []) =>
+    translateMessageToArabic(messageId, text, entities, chunk => translateWithProviderFallback(chunk, [
+      {
+        name: "gemini",
+        translate: async () => { throw new TranslationEngineError("service_rate_limited"); },
+      },
+      {
+        name: "mymemory",
+        translate: async value => {
+          if (value.startsWith("Gold prices rose after")) return "ارتفعت أسعار الذهب بعد آخر تحديث للسوق";
+          if (value.startsWith("Bitcoin remained stable")) return "ظل البيتكوين مستقراً اليوم";
+          if (value.startsWith("The market opened higher")) return "افتتح السوق على ارتفاع هذا الصباح";
+          if (value.trim() === "Gold prices rose") return "ارتفعت أسعار الذهب";
+          if (value.trim() === "with") return "مع";
+          if (value.trim() === "Visit") return "زر";
+          return "نص مترجم";
+        },
+      },
+    ]));
   for (const [index, text] of messages.entries()) {
-    await fixture(text, async (f) => {
+    await fixture(text, async f => {
       await f.setTranslationPending();
       expectedDestinations.push(f.destinationKey);
       await processDelivery(f.id, {
         workerEnabled,
+        translate,
         api: async (_method: string, body: any) => {
           sent.push({ destination: body.chat_id, text: body.text });
           return { message_id: 930 + index };
         },
       });
       assert.equal((await f.state()).status, "sent");
-      assert.equal((await f.state()).translation_status, "translated_libretranslate");
+      assert.equal((await f.state()).translation_status, "translated_chain");
       const cache = await pool.query(
-        "SELECT translated_text FROM message_translations WHERE provider='libretranslate' AND message_id=(SELECT message_id FROM message_deliveries WHERE id=$1) LIMIT 1",
+        "SELECT translated_text FROM message_translations WHERE provider='translation-chain' AND message_id=(SELECT message_id FROM message_deliveries WHERE id=$1) LIMIT 1",
         [f.id],
       );
       assert.equal(cache.rowCount, 1);

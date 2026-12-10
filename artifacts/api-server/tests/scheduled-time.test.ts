@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  effectiveRecurrenceSettings,
   localDateAt,
   localDateTimeToUtc,
   nextScheduleOccurrence,
@@ -48,6 +49,69 @@ test("weekly recurrence picks the next selected weekday", () => {
     new Date("2026-11-26T12:00:00.000Z"),
   );
   assert.equal(next?.toISOString(), "2026-11-30T08:15:00.000Z");
+});
+
+test("legacy weekly schedules infer their saved weekday and local time without changing the row", () => {
+  const legacy = effectiveRecurrenceSettings({
+    scheduleType: "weekly",
+    timezone: "Asia/Hebron",
+    startDate: "2026-12-01",
+    localTime: "00:00",
+    repeatDays: [],
+    scheduledAt: new Date("2026-12-12T07:30:00.000Z"),
+  });
+  assert.deepEqual(legacy, { localTime: "09:30", repeatDays: [6] });
+
+  const next = nextScheduleOccurrence({
+    scheduleType: "weekly",
+    timezone: "Asia/Hebron",
+    startDate: "2026-12-01",
+    ...legacy,
+    endsOn: null,
+  }, new Date("2026-12-12T07:30:00.000Z"));
+  assert.equal(next?.toISOString(), "2026-12-19T07:30:00.000Z");
+});
+
+test("legacy daily schedules retain their existing local delivery time", () => {
+  const legacy = effectiveRecurrenceSettings({
+    scheduleType: "daily",
+    timezone: "Asia/Hebron",
+    startDate: "2026-12-01",
+    localTime: "00:00",
+    repeatDays: [],
+    scheduledAt: new Date("2026-12-10T07:30:00.000Z"),
+  });
+  assert.equal(legacy.localTime, "09:30");
+  assert.deepEqual(legacy.repeatDays, []);
+  const next = nextScheduleOccurrence({
+    scheduleType: "daily",
+    timezone: "Asia/Hebron",
+    startDate: "2026-12-01",
+    ...legacy,
+    endsOn: null,
+  }, new Date("2026-12-10T07:30:00.000Z"));
+  assert.equal(next?.toISOString(), "2026-12-11T07:30:00.000Z");
+});
+
+test("legacy one-time schedules display and retain their saved local delivery time", () => {
+  const legacy = effectiveRecurrenceSettings({
+    scheduleType: "once",
+    timezone: "Asia/Hebron",
+    startDate: "2026-12-10",
+    localTime: "00:00",
+    repeatDays: [],
+    scheduledAt: new Date("2026-12-10T07:30:00.000Z"),
+  });
+  assert.equal(legacy.localTime, "09:30");
+  assert.deepEqual(legacy.repeatDays, []);
+  const next = nextScheduleOccurrence({
+    scheduleType: "once",
+    timezone: "Asia/Hebron",
+    startDate: "2026-12-10",
+    ...legacy,
+    endsOn: null,
+  }, new Date("2026-12-10T07:29:00.000Z"));
+  assert.equal(next?.toISOString(), "2026-12-10T07:30:00.000Z");
 });
 
 test("weekday schedules skip Saturday and Sunday when only Monday to Friday are selected", () => {

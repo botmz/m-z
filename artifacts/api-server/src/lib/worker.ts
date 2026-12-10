@@ -55,9 +55,6 @@ async function reportRuntimeMetrics(now: number) {
       systemMs: Math.max(0, cpu.system - previousNodeCpu.system) / 1000,
     };
     previousNodeCpu = cpu;
-    const translationServiceConfigured = Boolean(
-      process.env.TRANSLATE_API_URL?.trim(),
-    );
     logger.info({
       windowSeconds: Math.max(1, Math.round((now - metricsWindowStartedAt) / 1000)),
       ...counters,
@@ -67,7 +64,11 @@ async function reportRuntimeMetrics(now: number) {
         nodeHeapUsedMB: Math.round(memory.heapUsed / 1024 / 1024),
       },
       cpu: { node: nodeCpuSinceLastReport },
-      translationServiceConfigured,
+      translationProviders: {
+        geminiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+        libreTranslateConfigured: Boolean(process.env.TRANSLATE_API_URL?.trim()),
+        myMemoryAvailable: true,
+      },
       translationCache: translationMemoryCacheStats(),
     }, "Five-minute Telegram queue and resource summary");
     lastRuntimeMetrics = now;
@@ -194,7 +195,7 @@ export async function processDelivery(id: number, {
         "translated_mymemory",
         "translated_argos",
         "translated_libretranslate",
-        "translated",
+        "translated_chain",
         "unchanged_arabic",
         "unchanged_unsupported_language",
         "original_fallback",
@@ -247,7 +248,7 @@ export async function processDelivery(id: number, {
           ? "unchanged_unsupported_language"
           : "original_fallback"
         : translation
-          ? translation.translated ? "translated" : translation.sourceLanguage === "ar" ? "unchanged_arabic" : "not_needed"
+          ? translation.translated ? "translated_chain" : translation.sourceLanguage === "ar" ? "unchanged_arabic" : "not_needed"
           : shouldTranslate ? "not_needed" : "not_requested";
       const composed = await compose(
         source,

@@ -24,7 +24,7 @@ export default function TranslationPage() {
     <>
       <PageHeader
         title="الترجمة العربية"
-        desc="ترجمة الرسائل الإنجليزية إلى العربية عبر خدمة LibreTranslate على Railway."
+        desc="Gemini أولاً، ثم MyMemory المجاني، وLibreTranslate اختياري."
       />
 
       <div className="space-y-5">
@@ -43,7 +43,7 @@ export default function TranslationPage() {
                   <div>
                     <div className="font-bold">ترجمة تلقائية قبل الإرسال</div>
                     <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">
-                      النص العربي يبقى كما هو، ولا يُرسل النص الإنجليزي إلى الوجهة قبل نجاح ترجمته بواسطة LibreTranslate.
+                      النص العربي يبقى كما هو. يحاول النظام الترجمة قبل الإرسال، ثم يجرّب المحركات الاحتياطية المتاحة.
                     </p>
                   </div>
                 </div>
@@ -85,12 +85,12 @@ export default function TranslationPage() {
                 <div className="space-y-1 text-sm leading-6">
                   <p className="font-bold">الخصوصية ومحرك الترجمة</p>
                   <p className="text-muted-foreground">
-                    تُرسل الأجزاء الإنجليزية إلى خدمة LibreTranslate التي أعددتها على Railway. تُحفظ الروابط وأسماء المستخدمين
-                    ومعرّفات القنوات والأرقام والأسعار ورموز التداول كما هي، ولا يُستخدم مزود ترجمة احتياطي.
+                    تُرسل الأجزاء الإنجليزية إلى Gemini، ثم MyMemory عند تعذر Gemini. تُستخدم LibreTranslate فقط إذا ضُبط رابطها.
+                    تُحفظ الروابط وأسماء المستخدمين ومعرّفات القنوات والأرقام والأسعار ورموز التداول كما هي.
                   </p>
                   <p className="font-semibold text-destructive">
-                    إذا تعذرت الترجمة، تبقى الرسالة في الطابور وتُعاد المحاولة. بعد 30 دقيقة يُسمح بإرسال الأصل كملاذ أخير؛
-                    واللغات غير المدعومة تمر كما هي.
+                    إذا فشلت جميع المحركات أو بلغت حد الطلبات، يُسجل السبب ويُرسل النص الأصلي حتى لا يتوقف التوجيه.
+                    اللغات غير المدعومة تمر كما هي.
                   </p>
                   <p className="text-muted-foreground">
                     يُحفظ الإعداد للرسائل التي تصل بعد تفعيله فقط؛ ولا يعيد معالجة الرسائل السابقة.
@@ -108,7 +108,7 @@ export default function TranslationPage() {
         <Panel title="معاينة ترجمة">
           <div className="space-y-4">
             <p className="text-sm leading-6 text-muted-foreground">
-              جرّب نصاً إنجليزياً قبل التفعيل. تُرسل المعاينة إلى خدمة LibreTranslate المضبوطة على الخادم.
+              جرّب نصاً إنجليزياً قبل التفعيل. تستخدم المعاينة ترتيب المحركات نفسه المستخدم في الإرسال.
             </p>
             <label htmlFor="translation-sample" className="block text-sm font-semibold">النص المراد معاينته</label>
             <textarea

@@ -3,7 +3,12 @@ import type { ScheduledMessage, ScheduledMessageInput } from "@workspace/api-zod
 import { pool, audit, safeError } from "./store";
 import { logger } from "./logger";
 import { testDestination } from "./telegram-bot";
-import { nextScheduleOccurrence, type SchedulePattern } from "./scheduled-time";
+import {
+  effectiveRecurrenceSettings,
+  localDateAt,
+  nextScheduleOccurrence,
+  type SchedulePattern,
+} from "./scheduled-time";
 import { verifyScheduledUpload } from "./scheduled-storage";
 import { writeScheduledAuditBestEffort } from "./scheduled-audit";
 
@@ -348,10 +353,20 @@ async function mapSchedules(rows: ScheduleRow[]): Promise<ScheduledMessage[]> {
       name?: string;
       content_type?: string;
     } | undefined;
-    const scheduleDate = dateString(row.start_date) ?? dateString(row.scheduled_at) ?? new Date().toISOString().slice(0, 10);
-    const scheduleTime = row.local_time ?? (
-      row.scheduled_at ? new Date(row.scheduled_at).toISOString().slice(11, 16) : "00:00"
-    );
+    const scheduleType = row.schedule_type ?? "once";
+    const timezone = row.time_zone ?? "UTC";
+    const scheduleDate = scheduleType === "once" && row.scheduled_at
+      ? localDateAt(new Date(row.scheduled_at), timezone)
+      : dateString(row.start_date) ?? dateString(row.scheduled_at) ?? new Date().toISOString().slice(0, 10);
+    const recurrence = effectiveRecurrenceSettings({
+      scheduleType,
+      timezone,
+      startDate: scheduleDate,
+      localTime: row.local_time ?? "00:00",
+      repeatDays: row.repeat_days ?? [],
+      scheduledAt: row.scheduled_at ?? null,
+    });
+    const scheduleTime = recurrence.localTime;
     const mediaAvailable = Boolean(attachment?.object_path) && row.status !== "sent";
     return {
       id: Number(row.id),
@@ -364,11 +379,11 @@ async function mapSchedules(rows: ScheduleRow[]): Promise<ScheduledMessage[]> {
       mediaMimeType: attachment?.content_type ?? null,
       mediaFilename: attachment?.name ?? null,
       targets: targets.get(row.id) ?? [],
-      scheduleType: row.schedule_type ?? "once",
-      timezone: row.time_zone ?? "UTC",
+      scheduleType,
+      timezone,
       startDate: scheduleDate,
       localTime: scheduleTime,
-      repeatDays: row.repeat_days ?? [],
+      repeatDays: recurrence.repeatDays,
       endsOn: dateString(row.ends_on),
       nextRunAt: isoString(row.scheduled_at),
       lastRunAt: isoString(row.last_run_at),
@@ -496,14 +511,27 @@ export async function setScheduledMessageStatus(id: number, status: "scheduled" 
     const schedule = rows[0];
     if (!schedule) throw httpError("الرسالة المجدولة غير موجودة", 404);
     if (status === "scheduled") {
-      const next = nextScheduleOccurrence({
+      const recurrence = effectiveRecurrenceSettings({
         scheduleType: schedule.schedule_type,
         timezone: schedule.time_zone,
         startDate: dateString(schedule.start_date)!,
         localTime: schedule.local_time,
         repeatDays: schedule.repeat_days ?? [],
-        endsOn: dateString(schedule.ends_on),
-      }, new Date());
+        scheduledAt: schedule.scheduled_at ?? null,
+      });
+      const savedOneTimeRun = schedule.schedule_type === "once" && schedule.scheduled_at
+        ? new Date(schedule.scheduled_at)
+        : null;
+      const next = savedOneTimeRun && savedOneTimeRun.getTime() > Date.now()
+        ? savedOneTimeRun
+        : nextScheduleOccurrence({
+          scheduleType: schedule.schedule_type,
+          timezone: schedule.time_zone,
+          startDate: dateString(schedule.start_date)!,
+          localTime: recurrence.localTime,
+          repeatDays: recurrence.repeatDays,
+          endsOn: dateString(schedule.ends_on),
+        }, new Date());
       if (!next) throw httpError("انتهى موعد هذه الرسالة؛ عدّل التاريخ لإنشاء موعد جديد", 409);
       await client.query(
         "UPDATE scheduled_messages SET status='scheduled',scheduled_at=$2,updated_at=now(),version=version+1 WHERE id=$1",
@@ -597,12 +625,20 @@ export async function queueScheduledMessageNow(id: number) {
         [id],
       );
     } else if (schedule.scheduled_at && new Date(schedule.scheduled_at).getTime() <= Date.now()) {
-      const next = nextScheduleOccurrence({
+      const recurrence = effectiveRecurrenceSettings({
         scheduleType: schedule.schedule_type,
         timezone: schedule.time_zone,
         startDate: dateString(schedule.start_date)!,
         localTime: schedule.local_time,
         repeatDays: schedule.repeat_days ?? [],
+        scheduledAt: schedule.scheduled_at,
+      });
+      const next = nextScheduleOccurrence({
+        scheduleType: schedule.schedule_type,
+        timezone: schedule.time_zone,
+        startDate: dateString(schedule.start_date)!,
+        localTime: recurrence.localTime,
+        repeatDays: recurrence.repeatDays,
         endsOn: dateString(schedule.ends_on),
       }, new Date(schedule.scheduled_at));
       await client.query(

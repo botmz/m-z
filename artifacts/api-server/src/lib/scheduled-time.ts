@@ -71,9 +71,51 @@ function localParts(date: Date, timezone: string): LocalParts {
   };
 }
 
+function weekdayForLocalDate(value: string): number {
+  const [year, month, day] = dateParts(value);
+  return new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+}
+
+function localTimeAt(date: Date, timezone: string): string {
+  const parts = localParts(date, timezone);
+  return `${String(parts.hour).padStart(2, "0")}:${String(parts.minute).padStart(2, "0")}`;
+}
+
 export function localDateAt(date: Date, timezone: string): string {
   const parts = localParts(date, timezone);
   return formatDate(parts.year, parts.month, parts.day);
+}
+
+export function effectiveRecurrenceSettings(input: {
+  scheduleType: SchedulePattern["scheduleType"];
+  timezone: string;
+  startDate: string;
+  localTime: string;
+  repeatDays: number[];
+  scheduledAt: Date | string | null;
+}): Pick<SchedulePattern, "localTime" | "repeatDays"> {
+  let localTime = input.localTime;
+  let repeatDays = input.repeatDays ?? [];
+  let scheduledAt: Date | null = null;
+
+  if (input.scheduledAt) {
+    const parsed = new Date(input.scheduledAt);
+    if (Number.isFinite(parsed.getTime())) scheduledAt = parsed;
+  }
+
+  if (scheduledAt) {
+    const savedLocalTime = localTimeAt(scheduledAt, input.timezone);
+    if (savedLocalTime !== localTime) localTime = savedLocalTime;
+  }
+
+  if (input.scheduleType === "weekly" && repeatDays.length === 0) {
+    const anchorDate = scheduledAt
+      ? localDateAt(scheduledAt, input.timezone)
+      : input.startDate;
+    repeatDays = [weekdayForLocalDate(anchorDate)];
+  }
+
+  return { localTime, repeatDays };
 }
 
 export function localDateTimeToUtc(date: string, time: string, timezone: string): Date {

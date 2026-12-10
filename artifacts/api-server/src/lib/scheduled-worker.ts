@@ -6,7 +6,7 @@ import {
   TelegramApiError,
 } from "./telegram-bot";
 import { deleteScheduledObject, downloadScheduledMedia } from "./scheduled-storage";
-import { nextScheduleOccurrence } from "./scheduled-time";
+import { effectiveRecurrenceSettings, nextScheduleOccurrence } from "./scheduled-time";
 import { logger } from "./logger";
 
 const LOCK_NAMESPACE = 128006;
@@ -175,12 +175,20 @@ async function enqueueDueSchedule(client: PoolClient, now: Date): Promise<boolea
       );
     }
 
-    const next = schedule.schedule_type === "once" ? null : nextScheduleOccurrence({
+    const recurrence = effectiveRecurrenceSettings({
       scheduleType: schedule.schedule_type,
       timezone: schedule.time_zone,
       startDate: localDate(schedule.start_date),
       localTime: schedule.local_time,
       repeatDays: schedule.repeat_days ?? [],
+      scheduledAt: occurrenceAt,
+    });
+    const next = schedule.schedule_type === "once" ? null : nextScheduleOccurrence({
+      scheduleType: schedule.schedule_type,
+      timezone: schedule.time_zone,
+      startDate: localDate(schedule.start_date),
+      localTime: recurrence.localTime,
+      repeatDays: recurrence.repeatDays,
       endsOn: schedule.ends_on ? localDate(schedule.ends_on) : null,
     }, new Date(occurrenceAt));
     await client.query(

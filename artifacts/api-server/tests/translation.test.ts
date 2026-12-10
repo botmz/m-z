@@ -23,6 +23,20 @@ test("Arabic source text passes through byte-for-byte without starting the trans
   assert.equal(result.translated, false);
 });
 
+test("URL and number-only input bypasses every translation engine", async () => {
+  clearTranslationMemoryCache();
+  let calls = 0;
+  for (const input of ["https://example.org/market", "XAUUSD 2,675.45 +4.2%"]) {
+    const result = await translateToArabic(input, [], async () => {
+      calls += 1;
+      return "يجب ألا يُستدعى المحرك";
+    });
+    assert.equal(result.text, input);
+    assert.equal(result.translated, false);
+  }
+  assert.equal(calls, 0);
+});
+
 test("English text is translated locally and marked as English", async () => {
   clearTranslationMemoryCache();
   let requested = "";
