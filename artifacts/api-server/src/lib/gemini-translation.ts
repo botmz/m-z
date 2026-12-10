@@ -18,7 +18,13 @@ type GeminiOptions = {
   fetcher?: typeof fetch;
   allowRequest?: () => boolean;
   timeoutMs?: number;
+  retryDelaysMs?: number[];
+  sleep?: (ms: number) => Promise<void>;
 };
+
+export const GEMINI_RETRY_DELAYS_MS = [500, 1_500, 4_000];
+const RETRYABLE_REASONS = new Set(["service_unavailable", "timeout"]);
+const defaultSleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 
 type GeminiResponse = {
   candidates?: Array<{
@@ -26,7 +32,7 @@ type GeminiResponse = {
   }>;
 };
 
-export async function translateGeminiChunk(
+async function translateGeminiOnce(
   text: string,
   options: GeminiOptions = {},
 ): Promise<string> {
@@ -88,4 +94,22 @@ export async function translateGeminiChunk(
     .trim();
   if (!translated) throw new TranslationEngineError("invalid_translation");
   return translated;
+}
+
+export async function translateGeminiChunk(
+  text: string,
+  options: GeminiOptions = {},
+): Promise<string> {
+  const delays = options.retryDelaysMs ?? GEMINI_RETRY_DELAYS_MS;
+  const sleep = options.sleep ?? defaultSleep;
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await translateGeminiOnce(text, options);
+    } catch (error) {
+      const retryable = error instanceof TranslationEngineError &&
+        RETRYABLE_REASONS.has(error.reason);
+      if (!retryable || attempt >= delays.length) throw error;
+      await sleep(delays[attempt]);
+    }
+  }
 }

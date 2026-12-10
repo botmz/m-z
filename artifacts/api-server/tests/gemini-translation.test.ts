@@ -90,3 +90,41 @@ after(async () => {
     if (server.listening) await new Promise<void>(resolve => server.close(() => resolve()));
   }));
 });
+
+test("Gemini retries a temporary 503 with growing waits, then succeeds", async () => {
+  let calls = 0;
+  const waits: number[] = [];
+  await withServer((_request, response) => {
+    calls += 1;
+    if (calls < 3) { response.statusCode = 503; response.end("{}"); return; }
+    response.setHeader("Content-Type", "application/json");
+    response.end(JSON.stringify({ candidates: [{ content: { parts: [{ text: "ارتفع الذهب." }] } }] }));
+  }, async endpoint => {
+    const result = await translateGeminiChunk("Gold rose.", {
+      apiKey: "local-test-key", endpoint, allowRequest: () => true,
+      retryDelaysMs: [10, 20, 40], sleep: async ms => { waits.push(ms); },
+    });
+    assert.equal(result, "ارتفع الذهب.");
+    assert.equal(calls, 3);
+    assert.deepEqual(waits, [10, 20]);
+  });
+});
+
+test("Gemini stops after the retry limit and does not retry auth errors", async () => {
+  let calls = 0;
+  await withServer((_request, response) => { calls += 1; response.statusCode = 503; response.end("{}"); }, async endpoint => {
+    await assert.rejects(
+      translateGeminiChunk("Gold rose.", { apiKey: "k", endpoint, allowRequest: () => true, retryDelaysMs: [1, 1], sleep: async () => {} }),
+      (e: unknown) => e instanceof TranslationEngineError && e.reason === "service_unavailable",
+    );
+    assert.equal(calls, 3);
+  });
+  calls = 0;
+  await withServer((_request, response) => { calls += 1; response.statusCode = 403; response.end("{}"); }, async endpoint => {
+    await assert.rejects(
+      translateGeminiChunk("Gold rose.", { apiKey: "k", endpoint, allowRequest: () => true, retryDelaysMs: [1, 1], sleep: async () => {} }),
+      (e: unknown) => e instanceof TranslationEngineError && e.reason === "service_auth",
+    );
+    assert.equal(calls, 1);
+  });
+});
