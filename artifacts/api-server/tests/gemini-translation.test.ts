@@ -157,6 +157,29 @@ test("Gemini switches keys when the provider reports quota exhaustion or overloa
   });
 });
 
+test("Gemini can use the next key when only the first key reaches the local request limit", async () => {
+  const receivedKeys: string[] = [];
+  const allowedKeyIndexes: number[] = [];
+  await withServer((request, response) => {
+    receivedKeys.push(String(request.headers["x-goog-api-key"]));
+    response.setHeader("Content-Type", "application/json");
+    response.end(JSON.stringify({
+      candidates: [{ content: { parts: [{ text: "ترجمة ناجحة." }] } }],
+    }));
+  }, async endpoint => {
+    assert.equal(await translateGeminiChunk("English text.", {
+      apiKeys: ["first-test-key", "second-test-key"],
+      endpoint,
+      allowRequest: keyIndex => {
+        allowedKeyIndexes.push(keyIndex);
+        return keyIndex === 1;
+      },
+    }), "ترجمة ناجحة.");
+    assert.deepEqual(allowedKeyIndexes, [0, 1]);
+    assert.deepEqual(receivedKeys, ["second-test-key"]);
+  });
+});
+
 test("the sliding-window limiter rejects excess requests and opens again after one minute", () => {
   let now = 10_000;
   const limiter = createPerMinuteLimiter(2, () => now);

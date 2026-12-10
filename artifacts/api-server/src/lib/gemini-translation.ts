@@ -1,5 +1,5 @@
 import { TranslationEngineError } from "./translation-errors";
-import { geminiTranslationLimiter } from "./translation-rate-limit";
+import { geminiTranslationLimiterForKey } from "./translation-rate-limit";
 
 export const DEFAULT_GEMINI_MODEL = "gemini-3.8-flash";
 
@@ -17,7 +17,7 @@ type GeminiOptions = {
   model?: string;
   endpoint?: string;
   fetcher?: typeof fetch;
-  allowRequest?: () => boolean;
+  allowRequest?: (keyIndex: number) => boolean;
   timeoutMs?: number;
 };
 
@@ -78,11 +78,16 @@ export async function translateGeminiChunk(
     throw new TranslationEngineError("service_configuration");
   }
 
-  const allowRequest = options.allowRequest ?? (() => geminiTranslationLimiter.tryAcquire());
-  if (!allowRequest()) throw new TranslationEngineError("service_rate_limited");
+  const allowRequest = options.allowRequest ??
+    ((keyIndex: number) => geminiTranslationLimiterForKey(keyIndex).tryAcquire());
 
   let lastFailure: TranslationEngineError | undefined;
-  for (const apiKey of apiKeys) {
+  for (const [keyIndex, apiKey] of apiKeys.entries()) {
+    if (!allowRequest(keyIndex)) {
+      lastFailure = new TranslationEngineError("service_rate_limited");
+      continue;
+    }
+
     let response: Response;
     try {
       response = await (options.fetcher ?? fetch)(

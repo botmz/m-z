@@ -32,5 +32,14 @@ export function translationRequestsPerMinute(): number {
 }
 
 const configuredLimit = translationRequestsPerMinute();
-export const geminiTranslationLimiter = createPerMinuteLimiter(configuredLimit);
+const geminiTranslationLimiters: ReturnType<typeof createPerMinuteLimiter>[] = [];
+
+export function geminiTranslationLimiterForKey(keyIndex: number) {
+  while (geminiTranslationLimiters.length <= keyIndex) {
+    geminiTranslationLimiters.push(createPerMinuteLimiter(configuredLimit));
+  }
+  return geminiTranslationLimiters[keyIndex]!;
+}
+
+export const geminiTranslationLimiter = geminiTranslationLimiterForKey(0);
 export const myMemoryTranslationLimiter = createPerMinuteLimiter(configuredLimit);
