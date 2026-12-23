@@ -329,3 +329,189 @@ test("translation test endpoint returns the service's safe diagnostic", async ()
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   }
 });
+=====================================================جديد==============
+  import { RateLimitExceededError, TranslationRateLimiter } from "./translation-rate-limit";
+
+export interface GeminiTranslateOptions {
+  apiKeys?: string[];
+  model?: string;
+  limiter?: TranslationRateLimiter;
+  fetchImpl?: typeof fetch;
+  maxRetries?: number;
+}
+
+export interface ProviderTranslationError extends Error {
+  code: "service_auth" | "service_rate_limited" | "service_error";
+  status?: number;
+}
+
+function makeError(
+  code: ProviderTranslationError["code"],
+  message: string,
+  status?: number,
+): ProviderTranslationError {
+  const err = new Error(message) as ProviderTranslationError;
+  err.code = code;
+  err.status = status;
+  return err;
+}
+
+function resolveApiKeys(explicit?: string[]): string[] {
+  if (explicit?.length) {
+    return explicit.map((k) => k.trim()).filter(Boolean);
+  }
+  const fromList = (process.env.GEMINI_API_KEYS ?? "")
+    .split(",")
+    .map((k) => k.trim())
+    .filter(Boolean);
+  const singleKeys = [
+    process.env.GEMINI_API_KEY,
+    process.env.GEMINI_API_KEY_2,
+    process.env.GEMINI_BACKUP_API_KEY,
+    process.env.GOOGLE_API_KEY,
+  ]
+    .map((k) => (k ?? "").trim())
+    .filter(Boolean);
+
+  return Array.from(new Set([...fromList, ...singleKeys]));
+}
+
+export function protectTokens(text: string): {
+  masked: string;
+  restore: (translated: string) => string;
+} {
+  const tokens: string[] = [];
+  const pattern =
+    /(https?:\/\/\S+|t\.me\/\S+|@\w+|[$€£¥]\s?\d+(?:[.,]\d+)*(?:\s*[KMBkmb])?|\b\d+(?:[.,]\d+)*%?\b)/g;
+
+  const masked = text.replace(pattern, (match) => {
+    const idx = tokens.push(match) - 1;
+    return `__TOK_${idx}__`;
+  });
+
+  const restore = (translated: string) =>
+    translated.replace(/__\s*TOK_(\d+)\s*__/g, (_, i) => tokens[Number(i)] ?? _);
+
+  return { masked, restore };
+}
+
+function parseRetryAfterMs(res: Response): number {
+  const header = res.headers.get("retry-after");
+  if (!header) return 2_000;
+  const seconds = Number(header);
+  if (Number.isFinite(seconds)) return Math.max(500, seconds * 1000);
+  const dateMs = Date.parse(header);
+  return Number.isNaN(dateMs) ? 2_000 : Math.max(500, dateMs - Date.now());
+}
+
+export async function translateWithGemini(
+  text: string,
+  opts: GeminiTranslateOptions = {},
+): Promise<string> {
+  const keys = resolveApiKeys(opts.apiKeys);
+  const model = opts.model ?? process.env.GEMINI_MODEL ?? "gemini-2.5-flash";
+  const fetchImpl = opts.fetchImpl ?? fetch;
+  const limiter = opts.limiter ?? new TranslationRateLimiter("gemini");
+  const maxRetries = opts.maxRetries ?? 2;
+
+  if (keys.length === 0) {
+    console.error("[gemini-translation] auth_error status=missing_key message=No GEMINI_API_KEY configured");
+    throw makeError("service_auth", "Missing GEMINI_API_KEY", 401);
+  }
+
+  const { masked, restore } = protectTokens(text);
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+
+  const prompt = [
+    "Translate the following Telegram message from English to Arabic.",
+    "Keep exact line breaks, markdown formatting, emojis, and placeholders like __TOK_0__ unchanged.",
+    "Output only the Arabic translation.",
+    "",
+    masked,
+  ].join("\n");
+
+  let lastError: ProviderTranslationError = makeError("service_error", "Gemini failed");
+
+  for (let keyIdx = 0; keyIdx < keys.length; keyIdx++) {
+    const apiKey = keys[keyIdx];
+    const keyLabel = `${keyIdx + 1}/${keys.length}`;
+
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      try {
+        await limiter.acquire();
+      } catch (e) {
+        if (e instanceof RateLimitExceededError && attempt < maxRetries) {
+          await new Promise((r) => setTimeout(r, Math.min(e.retryAfterMs, 5_000)));
+          continue;
+        }
+        lastError = makeError("service_rate_limited", (e as Error).message, 429);
+        break; // انتقل للمفتاح التالي
+      }
+
+      const res = await fetchImpl(url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey,
+        },
+        body: JSON.stringify({
+          contents: [{ role: "user", parts: [{ text: prompt }] }],
+        }),
+      });
+
+      if (res.status === 401 || res.status === 403) {
+        let googleMsg = "";
+        try {
+          const body = (await res.json()) as { error?: { message?: string; status?: string } };
+          googleMsg = body?.error?.message ?? body?.error?.status ?? "";
+        } catch {
+          googleMsg = (await res.text().catch(() => "")).slice(0, 300);
+        }
+        console.error(
+          `[gemini-translation] service_auth key=${keyLabel} status=${res.status} model=${model} google_error=${JSON.stringify(googleMsg)}`,
+        );
+        lastError = makeError("service_auth", `Gemini auth failed (${res.status}): ${googleMsg}`, res.status);
+        break; // لا تعِد المحاولة بنفس المفتاح، انتقل فوراً للمفتاح الثاني
+      }
+
+      if (res.status === 429) {
+        const waitMs = parseRetryAfterMs(res);
+        console.warn(`[gemini-translation] rate_limited key=${keyLabel} status=429 switching_or_retrying`);
+        lastError = makeError("service_rate_limited", "Gemini rate limited (429)", 429);
+        // إذا كان هناك مفتاح ثانٍ متاح، بدّل إليه فوراً بدل الانتظار الطويل
+        if (keyIdx + 1 < keys.length) {
+          break;
+        }
+        limiter.penalize(waitMs * (attempt + 1));
+        if (attempt < maxRetries) {
+          await new Promise((r) => setTimeout(r, Math.min(waitMs * (attempt + 1), 10_000)));
+          continue;
+        }
+        break;
+      }
+
+      if (!res.ok) {
+        const errText = (await res.text().catch(() => "")).slice(0, 300);
+        lastError = makeError("service_error", `Gemini HTTP ${res.status}: ${errText}`, res.status);
+        if (attempt < maxRetries && res.status >= 500) {
+          await new Promise((r) => setTimeout(r, 500 * 2 ** attempt));
+          continue;
+        }
+        break;
+      }
+
+      const data = (await res.json()) as {
+        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+      };
+      const raw = data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ?? "";
+      const restored = restore(raw.trim());
+      if (!restored) {
+        lastError = makeError("service_error", "Empty Gemini translation response");
+        break;
+      }
+      return restored;
+    }
+  }
+
+  throw lastError;
+}
