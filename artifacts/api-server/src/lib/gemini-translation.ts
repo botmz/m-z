@@ -1,7 +1,7 @@
 import { TranslationEngineError } from "./translation-errors";
 import { geminiTranslationLimiterForKey } from "./translation-rate-limit";
 
-export const DEFAULT_GEMINI_MODEL = "gemini-3.8-flash";
+export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
 
 const API_ROOT = "https://generativelanguage.googleapis.com/v1beta/models";
 const TRANSLATION_INSTRUCTIONS = [
