@@ -153,13 +153,11 @@ export async function translateGeminiChunk(
         // Keep only a safe typed failure; provider diagnostics may contain sensitive data.
       }
       const failure = classifyResponseFailure(response.status, body);
-      if (failure.reason === "service_auth") {
-        const googleStatus = body?.error?.status ?? "";
-        const googleMessage = sanitizeGoogleErrorMessage(body?.error?.message);
-        console.error(
-          `[gemini-translation] service_auth keyIndex=${keyIndex} status=${response.status} model=${model} googleStatus=${googleStatus} message=${JSON.stringify(googleMessage)}`,
-        );
-      }
+      const googleStatus = body?.error?.status ?? "";
+      const googleMessage = sanitizeGoogleErrorMessage(body?.error?.message);
+      console.error(
+        `[gemini-translation] http_error reason=${failure.reason} keyIndex=${keyIndex} status=${response.status} model=${model} googleStatus=${googleStatus} message=${JSON.stringify(googleMessage)}`,
+      );
       lastFailure = failure;
       if (!canTryNextApiKey(lastFailure)) break;
       continue;
