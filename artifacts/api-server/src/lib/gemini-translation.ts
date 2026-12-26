@@ -5,11 +5,31 @@ export const DEFAULT_GEMINI_MODEL = "gemini-3.8-flash";
 
 const API_ROOT = "https://generativelanguage.googleapis.com/v1beta/models";
 const TRANSLATION_INSTRUCTIONS = [
-  "Translate the user's English text into Arabic.",
+  "Translate the user's English text into natural, accurate Arabic.",
   "Return only the Arabic translation. Do not add explanations, labels, or quotes.",
   "Preserve every number, price, financial symbol, ticker, URL, username, email, emoji, punctuation mark, line break, and the original order and formatting.",
+  "Keep technical indicators and tickers such as 200MA, RSI, BTC, ETH unchanged unless needed for clarity.",
+  "Use natural Arabic trading terms when applicable (e.g., منطقة عرض, مستويات مقاومة, تأكيد صعودي, تأكيد هبوطي, اختراق, رفض).",
   "Do not add, omit, or summarize information.",
 ].join(" ");
+
+const TRADING_GLOSSARY: Array<[RegExp, string]> = [
+  [/صعودي التأكيد/gu, "تأكيد صعودي"],
+  [/هبوطي التأكيد/gu, "تأكيد هبوطي"],
+  [/من هؤلاء مقاومة/gu, "من مستويات المقاومة هذه"],
+  [/مقاومة حاجز/gu, "حاجز مقاومة"],
+  [/كعامل إضافي مقاومة حاجز/gu, "كحاجز مقاومة إضافي"],
+  [/متوسط الحركة البسيط لـ\s*200\s*يوم/gu, "المتوسط المتحرك 200 (200MA)"],
+  [/المتوسط المتحرك لـ\s*200\s*يوم/gu, "المتوسط المتحرك 200 (200MA)"],
+  [/منطقة العرض الأفقية/gu, "منطقة العرض"],
+];
+
+function polishArabicTradingText(text: string): string {
+  return TRADING_GLOSSARY.reduce(
+    (acc, [pattern, replacement]) => acc.replace(pattern, replacement),
+    text,
+  );
+}
 
 type GeminiOptions = {
   apiKey?: string;
@@ -38,7 +58,10 @@ export function configuredGeminiApiKeys(): string[] {
     .map(key => key.trim())
     .filter(Boolean);
   const pluralKeys = parseKeys(process.env.GEMINI_API_KEYS);
-  const legacyKeys = parseKeys(process.env.GEMINI_API_KEY);
+  const legacyKeys = [
+    ...parseKeys(process.env.GEMINI_API_KEY),
+    ...parseKeys(process.env.GEMINI_API_KEY_2),
+  ];
   const keys = pluralKeys.length ? pluralKeys : legacyKeys;
   return [...new Set(keys)];
 }
@@ -60,6 +83,14 @@ function classifyResponseFailure(status: number, body?: GeminiResponse): Transla
 
 function canTryNextApiKey(error: TranslationEngineError): boolean {
   return ["service_auth", "service_rate_limited", "service_unavailable", "timeout"].includes(error.reason);
+}
+
+function sanitizeGoogleErrorMessage(message: string | undefined): string {
+  if (!message) return "";
+  return message
+    .replace(/(?:key|token|secret)=[^&\s]+/giu, "$1=[REDACTED]")
+    .replace(/AIza[0-9A-Za-z_-]{10,}/gu, "[REDACTED]")
+    .slice(0, 240);
 }
 
 export async function translateGeminiChunk(
@@ -121,7 +152,15 @@ export async function translateGeminiChunk(
       } catch {
         // Keep only a safe typed failure; provider diagnostics may contain sensitive data.
       }
-      lastFailure = classifyResponseFailure(response.status, body);
+      const failure = classifyResponseFailure(response.status, body);
+      if (failure.reason === "service_auth") {
+        const googleStatus = body?.error?.status ?? "";
+        const googleMessage = sanitizeGoogleErrorMessage(body?.error?.message);
+        console.error(
+          `[gemini-translation] service_auth keyIndex=${keyIndex} status=${response.status} model=${model} googleStatus=${googleStatus} message=${JSON.stringify(googleMessage)}`,
+        );
+      }
+      lastFailure = failure;
       if (!canTryNextApiKey(lastFailure)) break;
       continue;
     }
@@ -137,7 +176,7 @@ export async function translateGeminiChunk(
       ?.map(part => part.text ?? "")
       .join("")
       .trim();
-    if (translated) return translated;
+    if (translated) return polishArabicTradingText(translated);
     lastFailure = new TranslationEngineError("invalid_translation");
     break;
   }
